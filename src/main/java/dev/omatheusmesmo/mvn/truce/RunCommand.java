@@ -9,6 +9,7 @@ import java.security.NoSuchAlgorithmException;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.Optional;
+import java.util.OptionalInt;
 import java.util.Properties;
 import java.util.Set;
 
@@ -24,12 +25,15 @@ final class RunCommand {
     private static final int REFUSED = 75;
     private static final int NOT_FOUND = 127;
     private static final int KILLED = 137;
+    private static final int STOPPED = 143;
     private static final long POLL_MILLIS = 200;
     private static final Truce.Output ERRORS = new ErrorStream();
 
     private final List<String> command;
     private final Path directory;
     private final ChildProcess child = new ChildProcess();
+    private volatile Optional<Truce> truce = Optional.empty();
+    private volatile Optional<AdmittedBuild> build = Optional.empty();
 
     private RunCommand(List<String> command, Path directory) {
         this.command = command;
@@ -47,11 +51,10 @@ final class RunCommand {
 
     private int run() throws InterruptedException {
         Runtime.getRuntime().addShutdownHook(new Thread(this::stop, "mvn-truce-stop"));
-        Optional<AdmittedBuild> build = Optional.empty();
         Optional<MemoryLimit> limit = Optional.empty();
         try {
             Path root = root(directory);
-            Optional<Truce> truce = Truce.open(new Properties(), root, ERRORS);
+            truce = Truce.open(new Properties(), root, ERRORS);
             if (truce.isPresent()) {
                 build = Optional.of(truce.get().enter(work(command, directory, root)));
                 limit = truce.get().limit();
@@ -63,19 +66,23 @@ final class RunCommand {
             ERRORS.warn(Messages.off(e));
         }
         build.ifPresent(AdmittedBuild::measure);
-        int exitCode = execute(build, limit);
+        int exitCode = execute(limit);
         if (build.isPresent() && !child.stopped()) {
             end(build.get(), exitCode);
         }
+        child.release();
         return exitCode;
     }
 
-    private int execute(Optional<AdmittedBuild> build, Optional<MemoryLimit> limit) throws InterruptedException {
+    private int execute(Optional<MemoryLimit> limit) throws InterruptedException {
         try {
             child.start(limit.map(group -> group.around(command)).orElse(command));
         } catch (IOException e) {
             ERRORS.warn(Messages.PREFIX + "The command " + name(command) + " could not be started.");
             return NOT_FOUND;
+        }
+        if (build.isPresent() && !child.stopped()) {
+            handOver(build.get());
         }
         Optional<KillWatch> watch = Optional.empty();
         while (!child.ended(POLL_MILLIS)) {
@@ -86,7 +93,16 @@ final class RunCommand {
             }
             watch.ifPresent(KillWatch::kills);
         }
-        return child.exitCode();
+        return child.exitCode().orElse(STOPPED);
+    }
+
+    /** Without it the place in the queue is only as safe as this process. */
+    private void handOver(AdmittedBuild admitted) throws InterruptedException {
+        try {
+            admitted.handOver(child.pid());
+        } catch (IOException | RuntimeException e) {
+            ERRORS.warn(Messages.PREFIX + "The command could not get its own place in the queue: " + e);
+        }
     }
 
     private static void end(AdmittedBuild build, int exitCode) {
@@ -101,13 +117,23 @@ final class RunCommand {
         }
     }
 
-    /** Runs when this process ends for any reason, also after a signal. */
+    /**
+     * Runs when this process ends for any reason. After a signal the exit code is the one of the command, which may have
+     * handled the signal in its own way, and only halting can still set it.
+     */
     private void stop() {
-        child.stop();
+        OptionalInt exitCode = child.stop();
         try {
-            Truce.leave();
+            if (build.isPresent()) {
+                build.get().leave();
+            } else if (truce.isPresent()) {
+                truce.get().leave();
+            }
         } catch (IOException | RuntimeException e) {
             ERRORS.warn(Messages.PREFIX + "The queue file of this command could not be deleted: " + e);
+        }
+        if (exitCode.isPresent()) {
+            Runtime.getRuntime().halt(exitCode.getAsInt());
         }
     }
 

@@ -22,6 +22,7 @@ final class Truce {
     private final String agent;
     private final Messages messages;
     private final Output output;
+    private volatile Ticket waiting;
 
     private Truce(
             TruceConfig config,
@@ -50,7 +51,7 @@ final class Truce {
         TicketStore store = new TicketStore(TruceHome.directory());
         if (disabled(config, environment)
                 || before.isEmpty()
-                || store.insideAnotherBuild(ProcessHandle.current())) {
+                || !store.enclosing(ProcessHandle.current()).isEmpty()) {
             return Optional.empty();
         }
         settings.warnings().forEach(warning -> output.warn(Messages.PREFIX + warning));
@@ -58,9 +59,12 @@ final class Truce {
                 new Truce(config, memory, before.get(), store, AgentDetector.detect(environment), output));
     }
 
-    /** A build that goes on without the queue, or that ends, must not stay in it. */
-    static void leave() throws IOException {
-        new TicketStore(TruceHome.directory()).remove(ProcessHandle.current().pid());
+    /** For a build that ends, or goes on without the queue, before it was let in. */
+    void leave() throws IOException {
+        Ticket mine = waiting;
+        if (mine != null) {
+            store.remove(mine);
+        }
     }
 
     /** Returns when the build may start. The build in the queue is this process, with everything it starts. */
@@ -78,6 +82,7 @@ final class Truce {
                 work.workplace(),
                 work.outputs(),
                 work.longRunning());
+        waiting = ticket;
         AdmissionPolicy policy =
                 new AdmissionPolicy(config.reserveOf(before.total()), other -> memory.treeUsage(other.pid()));
         Gate gate = new Gate(store, policy, () -> memory.snapshot().orElse(before), config, PAUSE);
@@ -100,7 +105,7 @@ final class Truce {
                 () -> memory.treeUsage(pid),
                 () -> memory.snapshot().map(MemorySnapshot::available).orElse(Long.MAX_VALUE));
         return new AdmittedBuild(
-                ticket, work.kind(), passage.waited(), store, history, recorder, messages, config.report(), output);
+                passage.ticket(), work.kind(), passage.waited(), store, history, recorder, messages, config.report(), output);
     }
 
     /** Empty when it is off or when there can be none. */

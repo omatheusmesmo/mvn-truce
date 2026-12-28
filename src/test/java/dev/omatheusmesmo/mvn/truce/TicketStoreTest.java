@@ -1,9 +1,7 @@
 package dev.omatheusmesmo.mvn.truce;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
-import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.IOException;
 import java.nio.file.Files;
@@ -37,7 +35,7 @@ class TicketStoreTest {
 
         assertEquals(List.of(ticket), store.alive());
 
-        store.remove(ticket.pid());
+        store.remove(ticket);
         assertEquals(List.of(), store.alive());
     }
 
@@ -128,7 +126,7 @@ class TicketStoreTest {
 
         assertEquals(List.of(ticket), store.alive());
 
-        sandbox.remove(ticket.pid());
+        sandbox.remove(ticket);
         assertEquals(List.of(ticket), store.alive());
     }
 
@@ -147,12 +145,13 @@ class TicketStoreTest {
     void recognizesAProcessStartedByABuild() throws Exception {
         Process child = new ProcessBuilder("sleep", "60").start();
         try {
-            assertFalse(store.insideAnotherBuild(child.toHandle()));
+            assertEquals(List.of(), store.enclosing(child.toHandle()));
 
-            store.save(ticketOf(ProcessHandle.current()).started(Instant.now()));
+            Ticket ticket = ticketOf(ProcessHandle.current()).started(Instant.now());
+            store.save(ticket);
 
-            assertTrue(store.insideAnotherBuild(child.toHandle()));
-            assertFalse(store.insideAnotherBuild(ProcessHandle.current()));
+            assertEquals(List.of(ticket), store.enclosing(child.toHandle()));
+            assertEquals(List.of(ticket), store.enclosing(ProcessHandle.current()));
         } finally {
             child.destroyForcibly();
         }

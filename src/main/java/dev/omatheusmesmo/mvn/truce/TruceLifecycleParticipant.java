@@ -84,17 +84,22 @@ public class TruceLifecycleParticipant extends AbstractMavenLifecycleParticipant
                         Workplace.of(root.toPath()),
                         Goals.writeOutput(goals) ? directories(session.getProjects()) : Set.of(),
                         Goals.longRunning(goals)));
+        build = admitted;
         Optional<MemoryLimit> limit = insideDaemon() ? Optional.empty() : truce.get().limit();
         if (limit.isPresent()) {
             admitted.watch(limit.get().join(ProcessHandle.current().pid()));
         }
         request.setExecutionListener(new StepListener(request.getExecutionListener(), admitted.measure()));
-        build = admitted;
     }
 
-    private static void leave() {
+    /** Only after the build was let in, since one that never was has already left the queue. */
+    private void leave() {
+        AdmittedBuild admitted = build;
+        build = null;
         try {
-            Truce.leave();
+            if (admitted != null) {
+                admitted.leave();
+            }
         } catch (IOException | RuntimeException e) {
             LOGGER.debug("mvn-truce could not remove the ticket of this build", e);
         }

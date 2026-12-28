@@ -12,6 +12,9 @@ import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
+import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 /**
  * The builds of this user, one file each. A build that was killed leaves a file that nobody counts. Neither does a build
@@ -78,8 +81,8 @@ final class TicketStore {
         PropertyFiles.write(file(ticket.pid()), ticket.toProperties());
     }
 
-    void remove(long pid) throws IOException {
-        Files.deleteIfExists(file(pid));
+    void remove(Ticket ticket) throws IOException {
+        Files.deleteIfExists(file(ticket.pid()));
     }
 
     List<Ticket> alive() throws IOException {
@@ -133,17 +136,17 @@ final class TicketStore {
         }
     }
 
-    /** Whether a build that is already admitted started this process, directly or not. */
-    boolean insideAnotherBuild(ProcessHandle process) throws IOException {
-        List<Long> builds = alive().stream().map(Ticket::pid).toList();
-        Optional<ProcessHandle> ancestor = process.parent();
-        while (ancestor.isPresent()) {
-            if (builds.contains(ancestor.get().pid())) {
-                return true;
-            }
-            ancestor = ancestor.get().parent();
-        }
-        return false;
+    /**
+     * The builds that this process belongs to: the ones of the processes that started it, and its own, which it has
+     * without asking for it when it is the command that {@code run} started.
+     */
+    List<Ticket> enclosing(ProcessHandle process) throws IOException {
+        Set<Long> family = Stream.iterate(
+                        Optional.of(process), Optional::isPresent, member -> member.flatMap(ProcessHandle::parent))
+                .flatMap(Optional::stream)
+                .map(ProcessHandle::pid)
+                .collect(Collectors.toSet());
+        return alive().stream().filter(ticket -> family.contains(ticket.pid())).toList();
     }
 
     private Path file(long pid) {

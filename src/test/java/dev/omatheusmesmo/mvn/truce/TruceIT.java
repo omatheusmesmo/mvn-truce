@@ -14,6 +14,8 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.Callable;
+import java.util.concurrent.TimeUnit;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
@@ -343,6 +345,53 @@ class TruceIT {
         assertEquals(List.of(), PropertyFiles.list(maven.truceHome().resolve("builds")));
         long child = Long.parseLong(build.output().replaceAll("(?s).*child (\\d+).*", "$1"));
         assertTrue(ProcessTable.start(child).isEmpty(), build.output());
+    }
+
+    @Test
+    void aStoppedCommandKeepsItsOwnExitCode() throws Exception {
+        Files.writeString(
+                directory.resolve("polite.sh"), "trap 'exit 7' TERM\nsleep 300 &\necho ready\nwait\n");
+        MavenFixture.Build build = maven.run(directory, PERSON, List.of("sh", "polite.sh"));
+        build.awaitOutput("ready");
+
+        build.process().destroy();
+
+        assertEquals(7, build.exitCode(), build.output());
+    }
+
+    @Test
+    void aCommandKeepsItsPlaceWhenTheProcessThatStartedItIsKilled() throws Exception {
+        MavenFixture.Build first = maven.run(
+                directory, commandWithRoomForOne("PT10M", "run"), List.of("sh", "-c", "echo $$; sleep 300; true"));
+        first.awaitOutput("\n");
+        ProcessHandle command =
+                ProcessHandle.of(Long.parseLong(first.output().trim())).orElseThrow();
+        try {
+            await(() -> tickets().equals(List.of(command.pid())));
+            first.process().destroyForcibly().waitFor();
+
+            MavenFixture.Build second = maven.run(directory, commandWithRoomForOne("PT1S", "fail"), List.of("true"));
+            assertEquals(75, second.exitCode(), second.output());
+            assertTrue(second.output().contains("running now: sh"), second.output());
+        } finally {
+            command.descendants().forEach(ProcessHandle::destroyForcibly);
+            command.destroyForcibly();
+        }
+        command.onExit().get(10, TimeUnit.SECONDS);
+        MavenFixture.Build third = maven.run(directory, commandWithRoomForOne("PT1S", "fail"), List.of("true"));
+        assertEquals(0, third.exitCode(), third.output());
+    }
+
+    private List<Long> tickets() throws IOException {
+        return new TicketStore(maven.truceHome()).alive().stream().map(Ticket::pid).toList();
+    }
+
+    private static void await(Callable<Boolean> condition) throws Exception {
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(20);
+        while (!condition.call()) {
+            assertTrue(System.nanoTime() < deadline, "took too long");
+            Thread.sleep(50);
+        }
     }
 
     private List<String> printing() throws IOException {

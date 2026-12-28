@@ -44,7 +44,7 @@ final class Gate {
             return passage;
         } finally {
             if (!started) {
-                store.remove(ticket.pid());
+                store.remove(ticket);
             }
         }
     }
@@ -62,7 +62,7 @@ final class Gate {
             Duration waited = Duration.ofNanos(System.nanoTime() - began);
             Attempt attempt = store.exclusively(() -> attempt(ticket, waited));
             if (attempt.result().isPresent()) {
-                return new Passage(attempt.result().get(), waited, attempt.decision(), announced);
+                return new Passage(attempt.ticket(), attempt.result().get(), waited, attempt.decision(), announced);
             }
             if (waited.compareTo(nextNotice) >= 0) {
                 onWaiting.accept(new Waiting(ticket, attempt.decision(), attempt.running(), waited));
@@ -82,9 +82,11 @@ final class Gate {
         Decision decision = policy.decide(ticket, others, memory.get(), now);
         Optional<Result> result = result(ticket, others, decision, waited, now);
         if (result.isPresent() && result.get() != Result.REFUSED) {
-            store.save(ticket.started(now));
+            Ticket started = ticket.started(now);
+            store.save(started);
+            return new Attempt(result, decision, List.of(), started);
         }
-        return new Attempt(result, decision, inTheWay(ticket, others, decision));
+        return new Attempt(result, decision, inTheWay(ticket, others, decision), ticket);
     }
 
     private static List<Ticket> inTheWay(Ticket ticket, List<Ticket> others, Decision decision) {
@@ -119,14 +121,17 @@ final class Gate {
         REFUSED
     }
 
-    private record Attempt(Optional<Result> result, Decision decision, List<Ticket> running) {
+    private record Attempt(Optional<Result> result, Decision decision, List<Ticket> running, Ticket ticket) {
     }
 
     /** @param running the builds that this one waits for */
     record Waiting(Ticket ticket, Decision decision, List<Ticket> running, Duration waited) {
     }
 
-    /** @param announced whether somebody was told that the build waits */
-    record Passage(Result result, Duration waited, Decision decision, boolean announced) {
+    /**
+     * @param ticket    as the other builds see it now
+     * @param announced whether somebody was told that the build waits
+     */
+    record Passage(Ticket ticket, Result result, Duration waited, Decision decision, boolean announced) {
     }
 }

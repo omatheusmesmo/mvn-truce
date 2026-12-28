@@ -53,6 +53,21 @@ record Ticket(
                 longRunning);
     }
 
+    /** The same place in the queue for another process. */
+    Ticket heldBy(long otherPid, long otherStart) {
+        return new Ticket(
+                otherPid,
+                otherStart,
+                queuedAt,
+                startedAt,
+                estimate,
+                project,
+                agent,
+                workplace,
+                outputs,
+                longRunning);
+    }
+
     boolean running() {
         return startedAt.isPresent();
     }
