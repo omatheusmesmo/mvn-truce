@@ -49,7 +49,8 @@ public class TruceLifecycleParticipant extends AbstractMavenLifecycleParticipant
             forget();
         } catch (IOException | RuntimeException | LinkageError e) {
             forget();
-            LOGGER.debug("mvn-truce disabled after an internal problem", e);
+            tell(Messages.off(e));
+            LOGGER.debug("mvn-truce is off for this build", e);
         }
         if (refusal.isPresent()) {
             throw new MavenExecutionException(
@@ -130,6 +131,10 @@ public class TruceLifecycleParticipant extends AbstractMavenLifecycleParticipant
             tell(messages.timedOut(passage));
         } else if (passage.decision().outcome() == Decision.Outcome.START_TOO_LARGE) {
             tell(messages.tooLarge(ticket));
+        }
+
+        if (ProcessTable.sandboxed() && config.report() != ReportMode.OFF) {
+            tell(messages.sandboxed());
         }
 
         MemoryLimit limit = new MemoryLimit(

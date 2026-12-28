@@ -116,6 +116,45 @@ class TruceIT {
     }
 
     @Test
+    void aBuildGoesOnWithAWarningWhenItsHomeCannotBeWritten() throws Exception {
+        Path home = maven.truceHome();
+        assertTrue(home.toFile().setWritable(false));
+        assumeFalse(Files.isWritable(home), "the user can write everywhere");
+        try {
+            MavenFixture.Build build = maven.start(maven.project("sample", "<touch file='ran'/>"), PERSON, List.of());
+
+            assertEquals(0, build.exitCode(), build.output());
+            assertTrue(build.output().contains("Off for this build after a problem"), build.output());
+            assertTrue(Files.exists(directory.resolve("sample/ran")));
+        } finally {
+            home.toFile().setWritable(true);
+        }
+    }
+
+    @Test
+    void aBuildInASandboxSaysThatItCannotSeeTheOthers() throws Exception {
+        Path project = maven.project("sample", "<touch file='ran'/>");
+        List<String> sandbox = List.of("unshare", "--map-root-user", "--pid", "--fork", "--mount-proc");
+        assumeTrue(works(sandbox), "needs the right to make a sandbox");
+
+        MavenFixture.Build build = maven.start(sandbox, project, PERSON, List.of());
+
+        assertEquals(0, build.exitCode(), build.output());
+        assertTrue(build.output().contains("the builds outside cannot see each other"), build.output());
+        assertTrue(Files.exists(directory.resolve("sample/ran")));
+    }
+
+    private static boolean works(List<String> sandbox) throws InterruptedException {
+        try {
+            return new ProcessBuilder(Stream.concat(sandbox.stream(), Stream.of("true")).toList())
+                    .start()
+                    .waitFor() == 0;
+        } catch (IOException e) {
+            return false;
+        }
+    }
+
+    @Test
     void aKilledBuildGivesItsPlaceBack() throws Exception {
         List<String> roomForOne = roomForOne();
         MavenFixture.Build first =

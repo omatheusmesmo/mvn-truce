@@ -39,12 +39,14 @@ final class MemoryLimit {
     }
 
     /**
-     * Sets the shared limit. Returns false when there can be no group: without systemd, or when this process is already
-     * inside a limited group, since leaving it would remove a limit that somebody chose.
+     * Sets the shared limit. Returns false when there can be no group: without systemd, when this process is already
+     * inside a limited group, since leaving it would remove a limit that somebody chose, or in a sandbox, where systemd
+     * would take a process id for the one of an unrelated process outside.
      */
     boolean prepare() throws InterruptedException {
         return shared > 0
                 && !memory.limited()
+                && !ProcessTable.sandboxed()
                 && succeeds(call("SetUnitProperties", "sba(sv)", slice, "true", "1", "MemoryMax", "t", bytes(shared)));
     }
 

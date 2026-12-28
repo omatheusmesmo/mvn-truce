@@ -110,7 +110,14 @@ final class MavenFixture implements AutoCloseable {
     }
 
     Build start(Path project, Map<String, String> environment, List<String> arguments) throws IOException {
-        List<String> command = new ArrayList<>(command());
+        return start(List.of(), project, environment, arguments);
+    }
+
+    /** @param wrapper a command that runs Maven, such as one that makes a sandbox */
+    Build start(List<String> wrapper, Path project, Map<String, String> environment, List<String> arguments)
+            throws IOException {
+        List<String> command = new ArrayList<>(wrapper);
+        command.addAll(command());
         command.addAll(arguments);
         command.add("validate");
         Path log = Files.createTempFile(directory, "build", ".log");

@@ -66,6 +66,16 @@ final class Messages {
         };
     }
 
+    String sandboxed() {
+        return PREFIX + "This build runs in a sandbox or container, so it and the builds outside cannot see each other."
+                + " They do not wait for each other, and this build has no memory limit from mvn-truce."
+                + facts("state=sandboxed");
+    }
+
+    static String off(Throwable problem) {
+        return PREFIX + "Off for this build after a problem, so it does not wait and is not in the queue: " + problem;
+    }
+
     String finished(MemoryRecorder.Recording recording, Duration waited) {
         StringBuilder text = new StringBuilder(PREFIX)
                 .append("Peak memory ")
