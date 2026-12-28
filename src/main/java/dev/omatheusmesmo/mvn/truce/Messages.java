@@ -26,7 +26,7 @@ final class Messages {
     String waiting(Gate.Waiting waiting) {
         boolean first = waiting.waited().compareTo(Duration.ofSeconds(1)) < 0;
         String text = first
-                ? "Queued, no goal has run yet: " + reason(waiting) + ". " + end(waiting.decision())
+                ? "Queued and not started yet: " + reason(waiting) + ". " + end(waiting.decision())
                 : "Still queued after " + format(waiting.waited()) + ": " + reason(waiting) + "."
                         + (waitsForDirectory(waiting.decision()) ? " " + end(waiting.decision()) : "");
         return PREFIX + text + facts("state=queued reason=" + reasonName(waiting.decision())
@@ -41,7 +41,7 @@ final class Messages {
                     + ", although there is still no room for this build." + facts("state=started_without_room");
         }
         return PREFIX + "Not started after waiting " + format(passage.waited())
-                + ". No goal ran, so this is not a failure of the code." + facts("state=not_started");
+                + ". Nothing ran, so this is not a failure of the code." + facts("state=not_started");
     }
 
     String tooLarge(Ticket ticket) {
@@ -50,17 +50,16 @@ final class Messages {
                 + ", more than this computer has after the reserve." + facts("state=started_without_room");
     }
 
-    /** @param limit megabytes of the limit that was reached */
-    String killed(KillWatch.Kills kills, long limit) {
+    String killed(KillWatch.Kills kills) {
         String killed = PREFIX + "The kernel ended " + (kills.count() == 1 ? "a process" : kills.count() + " processes")
                 + " of this build, ";
         return switch (kills.reason()) {
-            case OWN_LIMIT -> killed + "which reached its memory limit of " + Megabytes.format(limit)
+            case OWN_LIMIT -> killed + "which reached its memory limit of " + Megabytes.format(kills.limit())
                     + ", set with truce.limit. This is not a test failure."
-                    + facts("state=reached_limit limit_mb=" + limit + " scope=build");
+                    + facts("state=reached_limit limit_mb=" + kills.limit() + " scope=build");
             case SHARED_LIMIT -> killed + "because the builds together reached their memory limit of "
-                    + Megabytes.format(limit) + ". This is not a test failure, and another build may have used most of it."
-                    + facts("state=reached_limit limit_mb=" + limit + " scope=shared");
+                    + Megabytes.format(kills.limit()) + ". This is not a test failure, and another build may have used most of it."
+                    + facts("state=reached_limit limit_mb=" + kills.limit() + " scope=shared");
             case COMPUTER -> killed + "because the computer had no memory left. This is not a test failure."
                     + facts("state=out_of_memory");
         };
@@ -74,6 +73,13 @@ final class Messages {
 
     static String off(Throwable problem) {
         return PREFIX + "Off for this build after a problem, so it does not wait and is not in the queue: " + problem;
+    }
+
+    /** For a command whose group was gone before the reason could be read. */
+    static String killedForUnknownReason(long lowestAvailable) {
+        return "The command was killed (exit code 137). If nobody stopped it, the kernel did, because the command reached"
+                + " a memory limit or the computer had no memory left. The lowest available memory seen while it ran was "
+                + Megabytes.format(lowestAvailable) + ".";
     }
 
     String finished(MemoryRecorder.Recording recording, Duration waited) {

@@ -30,6 +30,7 @@ class TruceIT {
     private static final Map<String, String> PERSON = Map.of();
     private static final Map<String, String> AGENT = Map.of("CLAUDECODE", "1");
     private static final long ESTIMATE = 2_000;
+    private static final String ARGUMENTS_PRINTED = "<$HOME><a  b><it's \"quoted\"><><*><$$>";
 
     @TempDir
     Path directory;
@@ -102,7 +103,7 @@ class TruceIT {
                 maven.project("sample", "<touch file='ran'/>"), AGENT, noRoom("-Dtruce.max-wait=PT2S", "--quiet"));
 
         assertEquals(0, build.exitCode(), build.output());
-        assertTrue(build.output().contains("Queued, no goal has run yet: it needs 512 MB"), build.output());
+        assertTrue(build.output().contains("Queued and not started yet: it needs 512 MB"), build.output());
         assertTrue(build.output().contains("state=queued reason=memory need_mb=512 "), build.output());
         assertTrue(build.output().contains("state=started_without_room"), build.output());
         assertTrue(Files.exists(directory.resolve("sample/ran")));
@@ -116,7 +117,7 @@ class TruceIT {
                 noRoom("-Dtruce.max-wait=PT1S", "-Dtruce.on-timeout=fail"));
 
         assertNotEquals(0, build.exitCode(), build.output());
-        assertTrue(build.output().contains("No goal ran, so this is not a failure of the code. state=not_started"), build.output());
+        assertTrue(build.output().contains("Nothing ran, so this is not a failure of the code. state=not_started"), build.output());
         assertFalse(Files.exists(directory.resolve("sample/ran")));
         assertEquals(List.of(), PropertyFiles.list(maven.truceHome().resolve("builds")));
     }
@@ -182,7 +183,7 @@ class TruceIT {
                 maven.start(maven.project("first", "<echo>holding</echo><sleep seconds='90'/>"), PERSON, roomForOne);
         first.awaitOutput("holding");
         MavenFixture.Build second = maven.start(maven.project("second", ""), PERSON, roomForOne);
-        second.awaitOutput("Queued, no goal has run yet");
+        second.awaitOutput("Queued and not started yet");
 
         first.process().destroyForcibly().waitFor();
 
@@ -219,6 +220,101 @@ class TruceIT {
         assertEquals(0, first.exitCode(), first.output());
         assertTrue(second.output().contains("another build writes to the same directory"), second.output());
         assertTrue(second.output().contains("reason=directory"), second.output());
+    }
+
+    @Test
+    void aBuildIsNotForcedWhileAnotherOneWritesToItsDirectory() throws Exception {
+        Path project = maven.project("sample", "<echo>holding</echo><sleep seconds='6'/>");
+        List<String> impatient = List.of(
+                "-Dtruce.default-estimate=300M", "-Dtruce.reserve=0M", "-Dtruce.max-wait=PT1S", "package");
+        MavenFixture.Build first = maven.start(project, AGENT, impatient);
+        first.awaitOutput("holding");
+
+        MavenFixture.Build second = maven.start(project, AGENT, impatient);
+        second.awaitOutput("holding");
+
+        assertFalse(first.process().isAlive(), second.output());
+        assertEquals(0, second.exitCode(), second.output());
+        assertTrue(second.output().contains("It starts on its own when that build ends."), second.output());
+        assertFalse(second.output().contains("state=started_without_room"), second.output());
+    }
+
+    @Test
+    void aCommandGetsItsArgumentsUnchangedInsideTheSharedGroup() throws Exception {
+        MavenFixture.Build build = maven.run(directory, agentWithSystemd(), printing());
+
+        assertEquals(42, build.exitCode(), build.output());
+        assertTrue(build.output().contains(ARGUMENTS_PRINTED), build.output());
+        assertTrue(build.output().contains(maven.slice() + "/mvn-truce-"), build.output());
+        assertTrue(build.output().contains("Peak memory "), build.output());
+    }
+
+    @Test
+    void aCommandRunsWithoutSystemdToo() throws Exception {
+        MavenFixture.Build build = maven.run(directory, PERSON, printing());
+
+        assertEquals(42, build.exitCode(), build.output());
+        assertTrue(build.output().contains(ARGUMENTS_PRINTED), build.output());
+        assertFalse(build.output().contains(Messages.PREFIX), build.output());
+    }
+
+    @Test
+    void aCommandWaitsForAMavenBuild() throws Exception {
+        MavenFixture.Build first = maven.start(
+                maven.project("first", "<echo>holding</echo><sleep seconds='6'/>"), AGENT, roomForOne());
+        first.awaitOutput("holding");
+
+        MavenFixture.Build second = maven.run(directory, commandWithRoomForOne("PT10M", "run"), List.of("echo", "secret"));
+
+        assertEquals(0, second.exitCode(), second.output());
+        assertFalse(first.process().isAlive(), second.output());
+        assertTrue(second.output().contains("Queued and not started yet: "), second.output());
+        assertTrue(second.output().contains("running now: first (claude-code)."), second.output());
+        for (Path file : PropertyFiles.list(maven.truceHome().resolve("peaks"))) {
+            assertFalse(Files.readString(file).contains("secret"));
+        }
+    }
+
+    @Test
+    void aCommandCanBeRefused() throws Exception {
+        MavenFixture.Build first = maven.start(
+                maven.project("first", "<echo>holding</echo><sleep seconds='60'/>"), AGENT, roomForOne());
+        first.awaitOutput("holding");
+
+        MavenFixture.Build second = maven.run(directory, commandWithRoomForOne("PT1S", "fail"), List.of("touch", "ran"));
+
+        assertEquals(75, second.exitCode(), second.output());
+        assertTrue(second.output().contains("Nothing ran, so this is not a failure of the code."), second.output());
+        assertFalse(Files.exists(directory.resolve("ran")));
+    }
+
+    @Test
+    void aStoppedCommandLeavesNothingBehind() throws Exception {
+        Files.writeString(directory.resolve("stay.sh"), "sleep 300 &\necho child $!\nwait\n");
+        MavenFixture.Build build = maven.run(directory, PERSON, List.of("sh", "stay.sh"));
+        build.awaitOutput("child ");
+        assertEquals(1, PropertyFiles.list(maven.truceHome().resolve("builds")).size());
+
+        build.process().destroy();
+
+        assertEquals(143, build.exitCode(), build.output());
+        assertEquals(List.of(), PropertyFiles.list(maven.truceHome().resolve("builds")));
+        long child = Long.parseLong(build.output().replaceAll("(?s).*child (\\d+).*", "$1"));
+        assertTrue(ProcessTable.start(child).isEmpty(), build.output());
+    }
+
+    private List<String> printing() throws IOException {
+        Files.writeString(directory.resolve("print.sh"), "cat /proc/self/cgroup\nprintf '<%s>' \"$@\"\nexit 42\n");
+        return List.of("sh", "print.sh", "$HOME", "a  b", "it's \"quoted\"", "", "*", "$$");
+    }
+
+    private static Map<String, String> commandWithRoomForOne(String maxWait, String onTimeout) {
+        return Map.of(
+                "CLAUDECODE", "1",
+                "MVN_TRUCE_DEFAULT_ESTIMATE", ESTIMATE + "M",
+                "MVN_TRUCE_RESERVE", reserveForOne() + "M",
+                "MVN_TRUCE_MAX_WAIT", maxWait,
+                "MVN_TRUCE_ON_TIMEOUT", onTimeout);
     }
 
     @Test
@@ -293,8 +389,11 @@ class TruceIT {
     }
 
     private static List<String> roomForOne() {
-        long reserve = memory().available() - ESTIMATE - ESTIMATE / 2;
-        return List.of("-Dtruce.default-estimate=" + ESTIMATE + "M", "-Dtruce.reserve=" + reserve + "M");
+        return List.of("-Dtruce.default-estimate=" + ESTIMATE + "M", "-Dtruce.reserve=" + reserveForOne() + "M");
+    }
+
+    private static long reserveForOne() {
+        return memory().available() - ESTIMATE - ESTIMATE / 2;
     }
 
     private static MemorySnapshot memory() {

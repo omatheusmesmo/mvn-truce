@@ -111,7 +111,7 @@
         <configuration>
           <archive>
             <manifest>
-              <mainClass>dev.omatheusmesmo.mvn.truce.StatusCommand</mainClass>
+              <mainClass>dev.omatheusmesmo.mvn.truce.Main</mainClass>
             </manifest>
           </archive>
         </configuration>

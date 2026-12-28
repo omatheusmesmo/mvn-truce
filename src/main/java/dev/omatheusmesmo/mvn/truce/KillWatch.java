@@ -2,18 +2,27 @@ package dev.omatheusmesmo.mvn.truce;
 
 import java.nio.file.Path;
 import java.util.Optional;
+import java.util.OptionalLong;
 
 /** Tells how many processes of one build the kernel ended, and which limit was the reason. */
 final class KillWatch {
 
     private final LinuxMemory memory;
     private final Path group;
+    private final long shared;
+    private final OptionalLong own;
     private final long sharedBefore;
     private Optional<Kills> last = Optional.empty();
 
-    KillWatch(LinuxMemory memory, Path group) {
+    /**
+     * @param shared megabytes for all builds together
+     * @param own    megabytes for this build alone, on top of the shared limit
+     */
+    KillWatch(LinuxMemory memory, Path group, long shared, OptionalLong own) {
         this.memory = memory;
         this.group = group;
+        this.shared = shared;
+        this.own = own;
         this.sharedBefore = memory.outOfMemory(group.getParent());
     }
 
@@ -21,7 +30,8 @@ final class KillWatch {
     synchronized Optional<Kills> kills() {
         long count = memory.killed(group);
         if (count > 0) {
-            last = Optional.of(new Kills(count, reason()));
+            Reason reason = reason();
+            last = Optional.of(new Kills(count, reason, reason == Reason.OWN_LIMIT ? own.orElse(shared) : shared));
         }
         return last;
     }
@@ -41,6 +51,7 @@ final class KillWatch {
         COMPUTER
     }
 
-    record Kills(long count, Reason reason) {
+    /** @param limit megabytes of the limit that was reached, or of the shared one when none was */
+    record Kills(long count, Reason reason, long limit) {
     }
 }

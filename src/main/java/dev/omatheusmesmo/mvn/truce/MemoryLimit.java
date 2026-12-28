@@ -6,6 +6,7 @@ import java.util.List;
 import java.util.Optional;
 import java.util.OptionalLong;
 import java.util.concurrent.TimeUnit;
+import java.util.stream.Collectors;
 
 /**
  * Moves builds into control groups through the systemd of the user. Each build gets a group of its own inside one that
@@ -21,6 +22,19 @@ final class MemoryLimit {
     private static final long COMMAND_SECONDS = 2;
     private static final int MOVE_ATTEMPTS = 50;
     private static final long MOVE_PAUSE_MILLIS = 10;
+
+    private static final String MOVE_SCRIPT = """
+            if %s </dev/null >/dev/null 2>&1; then
+              mvn_truce_attempt=0
+              while [ "$mvn_truce_attempt" -lt %d ]; do
+                read -r mvn_truce_group </proc/$$/cgroup
+                case $mvn_truce_group in */%s) break ;; esac
+                mvn_truce_attempt=$((mvn_truce_attempt + 1))
+                sleep 0.01
+              done
+            fi
+            exec "$@"
+            """;
 
     private final LinuxMemory memory;
     private final String slice;
@@ -65,15 +79,23 @@ final class MemoryLimit {
         return Optional.empty();
     }
 
-    /** Empty while the process is not in the group made for it. */
-    private Optional<KillWatch> watch(long pid) {
-        return memory.controlGroup(pid)
-                .filter(group -> group.endsWith(scope(Long.toString(pid))))
-                .map(group -> new KillWatch(memory, group));
+    /**
+     * Returns a command that moves itself into its group before it runs the given one with the same process id. It runs
+     * the given command in any case. The arguments stay out of the script, so the shell never reads them.
+     */
+    List<String> around(List<String> command) {
+        String call = startScope("$$").stream().map(word -> '"' + word + '"').collect(Collectors.joining(" "));
+        String script = MOVE_SCRIPT.formatted(call, MOVE_ATTEMPTS, scope("$$"));
+        List<String> result = new ArrayList<>(List.of("sh", "-c", script, "mvn-truce"));
+        result.addAll(command);
+        return result;
     }
 
-    long megabytes(KillWatch.Reason reason) {
-        return reason == KillWatch.Reason.OWN_LIMIT ? own.orElse(shared) : shared;
+    /** Empty while the process is not in the group made for it. */
+    Optional<KillWatch> watch(long pid) {
+        return memory.controlGroup(pid)
+                .filter(group -> group.endsWith(scope(Long.toString(pid))))
+                .map(group -> new KillWatch(memory, group, shared, own));
     }
 
     private List<String> startScope(String pid) {

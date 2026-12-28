@@ -6,6 +6,7 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Optional;
+import java.util.OptionalLong;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -24,7 +25,7 @@ class KillWatchTest {
         group = Files.createDirectories(shared.resolve("build.scope"));
         count(shared, 1, 0);
         count(group, 0, 0);
-        watch = new KillWatch(new LinuxMemory(), group);
+        watch = new KillWatch(new LinuxMemory(), group, 28_000, OptionalLong.of(600));
     }
 
     @Test
@@ -36,7 +37,7 @@ class KillWatchTest {
     void theBuildReachedItsOwnLimit() throws IOException {
         count(group, 1, 1);
 
-        assertEquals(kills(1, KillWatch.Reason.OWN_LIMIT), watch.kills());
+        assertEquals(kills(1, KillWatch.Reason.OWN_LIMIT, 600), watch.kills());
     }
 
     @Test
@@ -44,14 +45,14 @@ class KillWatchTest {
         count(shared, 2, 0);
         count(group, 0, 2);
 
-        assertEquals(kills(2, KillWatch.Reason.SHARED_LIMIT), watch.kills());
+        assertEquals(kills(2, KillWatch.Reason.SHARED_LIMIT, 28_000), watch.kills());
     }
 
     @Test
     void noLimitWasReachedWhenTheComputerHadNoMemoryLeft() throws IOException {
         count(group, 0, 1);
 
-        assertEquals(kills(1, KillWatch.Reason.COMPUTER), watch.kills());
+        assertEquals(kills(1, KillWatch.Reason.COMPUTER, 28_000), watch.kills());
     }
 
     @Test
@@ -60,11 +61,11 @@ class KillWatchTest {
         watch.kills();
         Files.delete(group.resolve("memory.events"));
 
-        assertEquals(kills(1, KillWatch.Reason.OWN_LIMIT), watch.kills());
+        assertEquals(kills(1, KillWatch.Reason.OWN_LIMIT, 600), watch.kills());
     }
 
-    private static Optional<KillWatch.Kills> kills(long count, KillWatch.Reason reason) {
-        return Optional.of(new KillWatch.Kills(count, reason));
+    private static Optional<KillWatch.Kills> kills(long count, KillWatch.Reason reason, long limit) {
+        return Optional.of(new KillWatch.Kills(count, reason, limit));
     }
 
     private static void count(Path directory, long outOfMemory, long killed) throws IOException {
