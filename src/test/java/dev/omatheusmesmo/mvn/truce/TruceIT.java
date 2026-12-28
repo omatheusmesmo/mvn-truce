@@ -261,13 +261,15 @@ class TruceIT {
     @Test
     void aCommandWaitsForAMavenBuild() throws Exception {
         MavenFixture.Build first = maven.start(
-                maven.project("first", "<echo>holding</echo><sleep seconds='6'/>"), AGENT, roomForOne());
+                maven.project("first", "<echo>holding</echo><sleep seconds='6'/><touch file='secret'/>"),
+                AGENT,
+                roomForOne());
         first.awaitOutput("holding");
 
-        MavenFixture.Build second = maven.run(directory, commandWithRoomForOne("PT10M", "run"), List.of("echo", "secret"));
+        MavenFixture.Build second = maven.run(
+                directory, commandWithRoomForOne("PT10M", "run"), List.of("test", "-e", "first/secret"));
 
         assertEquals(0, second.exitCode(), second.output());
-        assertFalse(first.process().isAlive(), second.output());
         assertTrue(second.output().contains("Queued and not started yet: "), second.output());
         assertTrue(second.output().contains("running now: first (claude-code)."), second.output());
         for (Path file : PropertyFiles.list(maven.truceHome().resolve("peaks"))) {
