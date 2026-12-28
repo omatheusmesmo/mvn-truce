@@ -102,11 +102,12 @@ final class MemoryLimit {
         List<String> properties = new ArrayList<>(List.of(
                 "PIDs", "au", "1", pid,
                 "Slice", "s", slice,
-                "OOMPolicy", "s", "continue"));
+                "OOMPolicy", "s", "continue",
+                "CollectMode", "s", "inactive-or-failed"));
         own.ifPresent(limit -> properties.addAll(List.of(
                 "MemoryMax", "t", bytes(limit),
                 "MemorySwapMax", "t", "0")));
-        List<String> arguments = new ArrayList<>(List.of(scope(pid), "fail", own.isPresent() ? "5" : "3"));
+        List<String> arguments = new ArrayList<>(List.of(scope(pid), "fail", own.isPresent() ? "6" : "4"));
         arguments.addAll(properties);
         arguments.add("0");
         return call("StartTransientUnit", "ssa(sv)a(sa(sv))", arguments.toArray(String[]::new));
