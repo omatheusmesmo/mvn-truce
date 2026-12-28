@@ -112,6 +112,17 @@ class TruceIT {
     }
 
     @Test
+    void theOutputOfAQuietBuildStaysCleanWhileItWaits() throws Exception {
+        MavenFixture.Build build =
+                maven.evaluateVersion(maven.project("sample", ""), AGENT, noRoom("-Dtruce.max-wait=PT1S"));
+
+        assertEquals(0, build.exitCode(), build.errors());
+        assertEquals("1.0.0", build.output());
+        assertTrue(build.errors().contains("state=queued"), build.errors());
+        assertTrue(build.errors().contains("state=started_without_room"), build.errors());
+    }
+
+    @Test
     void canRefuseToStartWithoutRoom() throws Exception {
         MavenFixture.Build build = maven.start(
                 maven.project("sample", "<touch file='ran'/>"),

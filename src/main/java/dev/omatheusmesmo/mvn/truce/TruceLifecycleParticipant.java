@@ -1,7 +1,10 @@
 package dev.omatheusmesmo.mvn.truce;
 
 import java.io.File;
+import java.io.FileDescriptor;
+import java.io.FileOutputStream;
 import java.io.IOException;
+import java.io.PrintStream;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
@@ -123,13 +126,16 @@ public class TruceLifecycleParticipant extends AbstractMavenLifecycleParticipant
 
     private static final class Log implements Truce.Output {
 
+        /** Maven 4 replaces {@link System#err} with its own output, which scripts read as the result of a quiet build. */
+        private static final PrintStream ERRORS = new PrintStream(new FileOutputStream(FileDescriptor.err), true);
+
         /** Uses the error stream when {@code --quiet} hides warnings, because a silent wait looks like a stuck build. */
         @Override
         public void warn(String message) {
             if (LOGGER.isWarnEnabled()) {
                 LOGGER.warn("{}", message);
             } else {
-                System.err.println(message);
+                ERRORS.println(message);
             }
         }
 

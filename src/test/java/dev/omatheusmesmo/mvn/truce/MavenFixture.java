@@ -123,6 +123,14 @@ final class MavenFixture implements AutoCloseable {
         return launch(project, environment, command);
     }
 
+    /** What a script gets from {@code VERSION=$(mvn -q help:evaluate ...)}, with the messages apart. */
+    Build evaluateVersion(Path project, Map<String, String> environment, List<String> arguments) throws IOException {
+        List<String> command = new ArrayList<>(command());
+        command.addAll(arguments);
+        command.addAll(List.of("--quiet", "help:evaluate", "-Dexpression=project.version", "-DforceStdout"));
+        return launch(project, environment, command, Files.createTempFile(directory, "errors", ".log"));
+    }
+
     /** Runs a command through the jar alone, as somebody without Maven would. */
     Build run(Path directory, Map<String, String> environment, List<String> arguments) throws IOException {
         List<String> command = new ArrayList<>(List.of(
@@ -138,11 +146,21 @@ final class MavenFixture implements AutoCloseable {
 
     private Build launch(Path workingDirectory, Map<String, String> environment, List<String> command)
             throws IOException {
+        return launch(workingDirectory, environment, command, null);
+    }
+
+    /** @param errors where the error stream goes, or null to keep both streams together */
+    private Build launch(Path workingDirectory, Map<String, String> environment, List<String> command, Path errors)
+            throws IOException {
         Path log = Files.createTempFile(directory, "build", ".log");
         ProcessBuilder builder = new ProcessBuilder(command)
                 .directory(workingDirectory.toFile())
-                .redirectErrorStream(true)
                 .redirectOutput(log.toFile());
+        if (errors == null) {
+            builder.redirectErrorStream(true);
+        } else {
+            builder.redirectError(errors.toFile());
+        }
         builder.environment().clear();
         builder.environment().put("PATH", "/usr/bin:/bin");
         builder.environment().put("JAVA_HOME", System.getProperty("java.home"));
@@ -150,7 +168,7 @@ final class MavenFixture implements AutoCloseable {
         builder.environment().putAll(environment);
         Process process = builder.start();
         started.add(process);
-        return new Build(process, log);
+        return new Build(process, log, errors == null ? log : errors);
     }
 
     static List<String> command() {
@@ -172,10 +190,14 @@ final class MavenFixture implements AutoCloseable {
         return value;
     }
 
-    record Build(Process process, Path log) {
+    record Build(Process process, Path log, Path errorLog) {
 
         String output() throws IOException {
             return Files.readString(log);
+        }
+
+        String errors() throws IOException {
+            return Files.readString(errorLog);
         }
 
         int exitCode() throws IOException, InterruptedException {
