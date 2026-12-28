@@ -91,6 +91,12 @@ class TruceConfigLoaderTest {
         assertEquals(TruceConfig.defaults().group(), load(Map.of(), Map.of()).group());
     }
 
+    @Test
+    void zeroIsAReserveButNotALimit() {
+        assertEquals(OptionalLong.of(0), load(Map.of("truce.reserve", "0"), Map.of()).reserve());
+        assertEquals(TruceConfig.defaults(), load(Map.of("truce.limit", "0M"), Map.of()));
+    }
+
     private TruceConfig load(Map<String, String> commandLine, Map<String, String> environment) {
         Properties properties = new Properties();
         properties.putAll(commandLine);

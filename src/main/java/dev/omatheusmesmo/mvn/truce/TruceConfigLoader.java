@@ -46,7 +46,7 @@ final class TruceConfigLoader {
                         .map(OptionalLong::of)
                         .orElse(defaults.reserve()),
                 setting("truce.limit", TruceConfigLoader::onOrSize).orElse(defaults.limit()),
-                setting("truce.limit", TruceConfigLoader::size)
+                setting("truce.limit", TruceConfigLoader::limitSize)
                         .map(OptionalLong::of)
                         .orElse(defaults.limitSize()),
                 shared("truce.reserve", TruceConfigLoader::size)
@@ -94,7 +94,12 @@ final class TruceConfigLoader {
         if (value.equalsIgnoreCase("off")) {
             return Optional.of(false);
         }
-        return value.equalsIgnoreCase("auto") || size(value).isPresent() ? Optional.of(true) : Optional.empty();
+        return value.equalsIgnoreCase("auto") || limitSize(value).isPresent() ? Optional.of(true) : Optional.empty();
+    }
+
+    /** No process can live with a limit of nothing. */
+    private static Optional<Long> limitSize(String value) {
+        return size(value).filter(size -> size > 0);
     }
 
     private static Optional<Long> size(String value) {
