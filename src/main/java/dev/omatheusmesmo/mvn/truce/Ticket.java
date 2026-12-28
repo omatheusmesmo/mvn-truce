@@ -1,5 +1,6 @@
 package dev.omatheusmesmo.mvn.truce;
 
+import java.time.Duration;
 import java.time.Instant;
 import java.util.Comparator;
 import java.util.Optional;
@@ -16,31 +17,34 @@ record Ticket(
         long pid,
         long processStart,
         Instant queuedAt,
-        State state,
+        Optional<Instant> startedAt,
         long estimate,
         String project,
         String agent,
         Workplace workplace,
         boolean writesOutput) {
 
-    enum State {
-        WAITING,
-        RUNNING,
-        /** Started without room after the longest wait. */
-        FORCED
-    }
+    static final Comparator<Ticket> ARRIVAL =
+            Comparator.comparing(Ticket::queuedAt).thenComparing(Ticket::pid);
 
     /** People wait in front of the terminal, so their builds go before the ones of agents. */
     static final Comparator<Ticket> QUEUE = Comparator.comparing((Ticket ticket) -> !ticket.agent().isEmpty())
-            .thenComparing(Ticket::queuedAt)
-            .thenComparing(Ticket::pid);
+            .thenComparing(ARRIVAL);
 
-    Ticket in(State next) {
-        return new Ticket(pid, processStart, queuedAt, next, estimate, project, agent, workplace, writesOutput);
+    Ticket started(Instant time) {
+        return new Ticket(
+                pid, processStart, queuedAt, Optional.of(time), estimate, project, agent, workplace, writesOutput);
     }
 
     boolean running() {
-        return state != State.WAITING;
+        return startedAt.isPresent();
+    }
+
+    /** False for a time in the future, which a corrected clock leaves behind. */
+    boolean startedWithin(Duration period, Instant now) {
+        return startedAt.map(time -> Duration.between(time, now))
+                .filter(age -> !age.isNegative() && age.compareTo(period) < 0)
+                .isPresent();
     }
 
     boolean sharesOutputWith(Ticket other) {
@@ -74,7 +78,7 @@ record Ticket(
         properties.setProperty("pid", Long.toString(pid));
         properties.setProperty("process-start", Long.toString(processStart));
         properties.setProperty("queued-at", queuedAt.toString());
-        properties.setProperty("state", state.name());
+        startedAt.ifPresent(time -> properties.setProperty("started-at", time.toString()));
         properties.setProperty("estimate-mb", Long.toString(estimate));
         properties.setProperty("project", project);
         properties.setProperty("agent", agent);
@@ -90,7 +94,7 @@ record Ticket(
                     Long.parseLong(properties.getProperty("pid")),
                     Long.parseLong(properties.getProperty("process-start")),
                     Instant.parse(properties.getProperty("queued-at", "")),
-                    State.valueOf(properties.getProperty("state")),
+                    Optional.ofNullable(properties.getProperty("started-at")).map(Instant::parse),
                     Long.parseLong(properties.getProperty("estimate-mb")),
                     properties.getProperty("project", "unknown"),
                     properties.getProperty("agent", ""),

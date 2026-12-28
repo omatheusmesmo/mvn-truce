@@ -26,8 +26,9 @@ final class Messages {
     String waiting(Gate.Waiting waiting) {
         boolean first = waiting.waited().compareTo(Duration.ofSeconds(1)) < 0;
         String text = first
-                ? "Queued, no goal has run yet: " + reason(waiting) + ". " + end()
-                : "Still queued after " + format(waiting.waited()) + ": " + reason(waiting) + ".";
+                ? "Queued, no goal has run yet: " + reason(waiting) + ". " + end(waiting.decision())
+                : "Still queued after " + format(waiting.waited()) + ": " + reason(waiting) + "."
+                        + (waitsForDirectory(waiting.decision()) ? " " + end(waiting.decision()) : "");
         return PREFIX + text + facts("state=queued reason=" + reasonName(waiting.decision())
                 + " need_mb=" + waiting.ticket().estimate()
                 + " free_mb=" + Math.max(0, waiting.decision().free())
@@ -106,11 +107,19 @@ final class Messages {
         };
     }
 
-    private String end() {
-        return onTimeout == TimeoutAction.RUN
-                ? "It starts on its own, at the latest after "
-                        + format(maxWait.multipliedBy(Gate.LONGEST_WAIT)) + "."
-                : "It starts on its own when there is room, or ends after " + format(maxWait) + ".";
+    private String end(Decision decision) {
+        String start = "It starts on its own when "
+                + (waitsForDirectory(decision) ? "that build ends" : "there is room");
+        if (onTimeout == TimeoutAction.FAIL) {
+            return start + ", or gives up after waiting " + format(maxWait) + ".";
+        }
+        return waitsForDirectory(decision)
+                ? start + "."
+                : start + ". After " + format(maxWait) + " it starts even without room, one build per minute.";
+    }
+
+    private static boolean waitsForDirectory(Decision decision) {
+        return decision.outcome() == Decision.Outcome.WAIT_FOR_DIRECTORY;
     }
 
     private String facts(String facts) {

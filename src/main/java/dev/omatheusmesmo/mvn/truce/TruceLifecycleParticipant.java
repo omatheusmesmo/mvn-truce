@@ -106,7 +106,7 @@ public class TruceLifecycleParticipant extends AbstractMavenLifecycleParticipant
                 process.pid(),
                 Ticket.processStart(process),
                 Instant.now(),
-                Ticket.State.WAITING,
+                Optional.empty(),
                 config.estimateOf(history.estimate(kind).orElse(config.defaultEstimate())),
                 session.getTopLevelProject().getArtifactId(),
                 agent.orElse(""),

@@ -11,7 +11,10 @@ import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Properties;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.TimeUnit;
 import java.util.function.Supplier;
 
 import org.junit.jupiter.api.AfterEach;
@@ -47,7 +50,8 @@ class GateTest {
         Ticket ticket = ticketOf(ProcessHandle.current());
 
         assertEquals(Gate.Result.ADMITTED, enter(ticket, () -> ROOM, "run").result());
-        assertEquals(List.of(ticket.in(Ticket.State.RUNNING)), store.alive());
+        assertEquals(1, store.alive().size());
+        assertTrue(store.alive().get(0).startedWithin(Duration.ofMinutes(1), Instant.now()));
     }
 
     @Test
@@ -72,16 +76,51 @@ class GateTest {
     }
 
     @Test
-    void waitsLongerWhileAnotherBuildStartedWithoutRoom() throws Exception {
-        store.save(ticketOf(other.toHandle()).in(Ticket.State.FORCED));
+    void startsWithoutRoomAfterTheLongestWait() throws Exception {
+        store.save(ticketOf(other.toHandle()).started(Instant.now().minus(AdmissionPolicy.SETTLING)));
         List<Gate.Waiting> notices = new ArrayList<>();
 
         Gate.Passage passage = gate(() -> NO_ROOM, "run").enter(ticketOf(ProcessHandle.current()), notices::add);
 
         assertEquals(Gate.Result.FORCED, passage.result());
-        assertTrue(passage.waited().compareTo(MAX_WAIT.multipliedBy(Gate.LONGEST_WAIT)) >= 0);
+        assertTrue(passage.waited().compareTo(MAX_WAIT) >= 0);
         assertEquals(1, notices.size());
         assertEquals(1, notices.get(0).running().size());
+    }
+
+    @Test
+    void doesNotStartWithoutRoomRightAfterAnotherBuild() throws Exception {
+        store.save(ticketOf(other.toHandle()).started(Instant.now()));
+        endOtherAfter(MAX_WAIT.multipliedBy(3));
+
+        Gate.Passage passage = enter(ticketOf(ProcessHandle.current()), () -> NO_ROOM, "run");
+
+        assertEquals(Gate.Result.FORCED, passage.result());
+        assertTrue(passage.waited().compareTo(MAX_WAIT.multipliedBy(2)) > 0);
+    }
+
+    @Test
+    void waitsForADirectoryForAsLongAsItTakes() throws Exception {
+        store.save(inSharedDirectory(other.toHandle()).started(Instant.now().minus(AdmissionPolicy.SETTLING)));
+        endOtherAfter(MAX_WAIT.multipliedBy(3));
+
+        Gate.Passage passage = enter(inSharedDirectory(ProcessHandle.current()), () -> ROOM, "run");
+
+        assertEquals(Gate.Result.ADMITTED, passage.result());
+        assertTrue(passage.waited().compareTo(MAX_WAIT.multipliedBy(2)) > 0);
+    }
+
+    @Test
+    void aBuildThatWaitsForADirectoryCanBeRefused() throws Exception {
+        store.save(inSharedDirectory(other.toHandle()).started(Instant.now()));
+
+        assertEquals(
+                Gate.Result.REFUSED,
+                enter(inSharedDirectory(ProcessHandle.current()), () -> ROOM, "fail").result());
+    }
+
+    private void endOtherAfter(Duration time) {
+        CompletableFuture.delayedExecutor(time.toMillis(), TimeUnit.MILLISECONDS).execute(other::destroyForcibly);
     }
 
     private List<Ticket> alive() {
@@ -107,15 +146,23 @@ class GateTest {
     }
 
     private static Ticket ticketOf(ProcessHandle process) {
+        return in("/work/" + process.pid(), process);
+    }
+
+    private static Ticket inSharedDirectory(ProcessHandle process) {
+        return in("/work/shared", process);
+    }
+
+    private static Ticket in(String directory, ProcessHandle process) {
         return new Ticket(
                 process.pid(),
                 Ticket.processStart(process),
                 Instant.parse("2026-12-28T12:00:00Z"),
-                Ticket.State.WAITING,
+                Optional.empty(),
                 2_000,
                 "sample",
                 "",
-                new Workplace("/work/" + process.pid(), ""),
+                new Workplace(directory, ""),
                 true);
     }
 }

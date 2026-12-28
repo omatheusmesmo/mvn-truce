@@ -13,12 +13,14 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 
 import org.junit.jupiter.api.Test;
 
 class AdmissionPolicyTest {
 
     private static final Instant NOW = Instant.parse("2026-12-28T12:00:00Z");
+    private static final Instant EARLIER = NOW.minusSeconds(90);
     private static final long TOTAL = 30_000;
     private static final long RESERVE = 3_000;
 
@@ -85,7 +87,7 @@ class AdmissionPolicyTest {
 
     @Test
     void twoBuildsDoNotWriteToTheSameDirectory() {
-        Ticket first = in("/work/shop", true, 1).in(Ticket.State.RUNNING);
+        Ticket first = in("/work/shop", true, 1).started(EARLIER);
 
         assertEquals(WAIT_FOR_DIRECTORY, decide(in("/work/shop", true, 2), List.of(first), 25_000, Map.of()));
         assertEquals(START, decide(in("/work/shop-fix", true, 2), List.of(first), 25_000, Map.of()));
@@ -93,20 +95,40 @@ class AdmissionPolicyTest {
 
     @Test
     void aDevelopmentModeDoesNotBlockItsDirectory() {
-        Ticket development = in("/work/shop", false, 1).in(Ticket.State.RUNNING);
+        Ticket development = in("/work/shop", false, 1).started(EARLIER);
 
         assertEquals(START, decide(in("/work/shop", true, 2), List.of(development), 25_000, Map.of()));
     }
 
     @Test
-    void buildsWithoutRoomStartOneAtATime() {
+    void buildsWithoutRoomStartAMinuteApart() {
         Ticket first = waiting(1, 5_000, 30);
         Ticket second = waiting(2, 5_000, 10);
 
-        assertTrue(AdmissionPolicy.mayForce(first, List.of(second)));
-        assertFalse(AdmissionPolicy.mayForce(second, List.of(first)));
-        assertFalse(AdmissionPolicy.mayForce(second, List.of(first.in(Ticket.State.FORCED))));
-        assertTrue(AdmissionPolicy.mayForce(second, List.of(first.in(Ticket.State.RUNNING))));
+        assertTrue(AdmissionPolicy.mayForce(first, List.of(second), NOW));
+        assertFalse(AdmissionPolicy.mayForce(second, List.of(first), NOW));
+        assertFalse(AdmissionPolicy.mayForce(second, List.of(first.started(NOW.minusSeconds(59))), NOW));
+        assertTrue(AdmissionPolicy.mayForce(second, List.of(first.started(NOW.minusSeconds(60))), NOW));
+        assertTrue(AdmissionPolicy.mayForce(second, List.of(first.started(NOW.plusSeconds(600))), NOW));
+    }
+
+    @Test
+    void anAgentThatCameFirstIsNotForcedToWaitForEveryPerson() {
+        Ticket agent = ticket(1, 5_000, 60, "claude-code", "/work/1", true);
+        Ticket person = waiting(2, 5_000, 5);
+
+        assertTrue(AdmissionPolicy.mayForce(agent, List.of(person), NOW));
+        assertFalse(AdmissionPolicy.mayForce(person, List.of(agent), NOW));
+    }
+
+    @Test
+    void aBuildThatWaitsForADirectoryHoldsNobodyBack() {
+        Ticket running = in("/work/shop", true, 1).started(EARLIER);
+        Ticket blocked = ticket(2, 9_000, 300, "", "/work/shop", true);
+        Ticket mine = waiting(3, 5_000, 10);
+
+        assertEquals(START, decide(mine, List.of(running, blocked), 9_000, Map.of(1L, 1_000L)));
+        assertTrue(AdmissionPolicy.mayForce(mine, List.of(running, blocked), NOW));
     }
 
     @Test
@@ -126,7 +148,7 @@ class AdmissionPolicyTest {
     }
 
     private static Ticket running(long pid, long estimate) {
-        return waiting(pid, estimate, 100).in(Ticket.State.RUNNING);
+        return waiting(pid, estimate, 100).started(EARLIER);
     }
 
     private static Ticket waiting(long pid, long estimate, long secondsAgo) {
@@ -143,7 +165,7 @@ class AdmissionPolicyTest {
                 pid,
                 0,
                 NOW.minus(Duration.ofSeconds(secondsAgo)),
-                Ticket.State.WAITING,
+                Optional.empty(),
                 estimate,
                 "sample",
                 agent,

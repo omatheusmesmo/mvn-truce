@@ -11,9 +11,6 @@ import java.util.function.Supplier;
 /** Holds a build until its turn comes and its memory is free, or until it has waited long enough. */
 final class Gate {
 
-    /** Builds that ran out of time start one by one, but none waits longer than this many times the setting. */
-    static final int LONGEST_WAIT = 2;
-
     private static final Duration REMINDER = Duration.ofMinutes(1);
 
     private final TicketStore store;
@@ -70,22 +67,30 @@ final class Gate {
     }
 
     private Attempt attempt(Ticket ticket, Duration waited) throws IOException {
-        store.clean(Instant.now());
+        Instant now = Instant.now();
+        store.clean(now);
         List<Ticket> others = store.alive().stream()
                 .filter(other -> other.pid() != ticket.pid())
                 .toList();
-        Decision decision = policy.decide(ticket, others, memory.get(), Instant.now());
-        Optional<Result> result = result(ticket, others, decision, waited);
-        if (result.filter(Result.ADMITTED::equals).isPresent()) {
-            store.save(ticket.in(Ticket.State.RUNNING));
-        } else if (result.filter(Result.FORCED::equals).isPresent()) {
-            store.save(ticket.in(Ticket.State.FORCED));
+        Decision decision = policy.decide(ticket, others, memory.get(), now);
+        Optional<Result> result = result(ticket, others, decision, waited, now);
+        if (result.isPresent() && result.get() != Result.REFUSED) {
+            store.save(ticket.started(now));
         }
-        return new Attempt(result, decision, others.stream().filter(Ticket::running).toList());
+        return new Attempt(result, decision, inTheWay(ticket, others, decision));
+    }
+
+    private static List<Ticket> inTheWay(Ticket ticket, List<Ticket> others, Decision decision) {
+        boolean directory = decision.outcome() == Decision.Outcome.WAIT_FOR_DIRECTORY;
+        return others.stream()
+                .filter(Ticket::running)
+                .filter(other -> !directory || ticket.sharesOutputWith(other))
+                .toList();
     }
 
     /** Empty while the build has to keep waiting. */
-    private Optional<Result> result(Ticket ticket, List<Ticket> others, Decision decision, Duration waited) {
+    private Optional<Result> result(
+            Ticket ticket, List<Ticket> others, Decision decision, Duration waited, Instant now) {
         if (decision.starts()) {
             return Optional.of(Result.ADMITTED);
         }
@@ -95,8 +100,8 @@ final class Gate {
         if (onTimeout == TimeoutAction.FAIL) {
             return Optional.of(Result.REFUSED);
         }
-        boolean waitedTooLong = waited.compareTo(maxWait.multipliedBy(LONGEST_WAIT)) >= 0;
-        return waitedTooLong || AdmissionPolicy.mayForce(ticket, others)
+        return decision.outcome() != Decision.Outcome.WAIT_FOR_DIRECTORY
+                        && AdmissionPolicy.mayForce(ticket, others, now)
                 ? Optional.of(Result.FORCED)
                 : Optional.empty();
     }
@@ -110,6 +115,7 @@ final class Gate {
     private record Attempt(Optional<Result> result, Decision decision, List<Ticket> running) {
     }
 
+    /** @param running the builds that this one waits for */
     record Waiting(Ticket ticket, Decision decision, List<Ticket> running, Duration waited) {
     }
 

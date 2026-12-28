@@ -8,6 +8,7 @@ import java.io.PrintStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.time.Instant;
+import java.util.Optional;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -40,7 +41,7 @@ class StatusCommandTest {
                 process.pid(),
                 Ticket.processStart(process),
                 Instant.now(),
-                Ticket.State.RUNNING,
+                Optional.of(Instant.now()),
                 2_000,
                 "shop",
                 "codex",

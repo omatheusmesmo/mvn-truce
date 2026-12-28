@@ -4,6 +4,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
 import java.util.function.ToLongFunction;
+import java.util.stream.Stream;
 
 final class AdmissionPolicy {
 
@@ -12,6 +13,9 @@ final class AdmissionPolicy {
      * running: then other programs hold the memory, and keeping it free for the large build would not help it.
      */
     static final Duration PASSING_LIMIT = Duration.ofMinutes(2);
+
+    /** How long a build needs to show what it takes. */
+    static final Duration SETTLING = Duration.ofMinutes(1);
 
     private final long reserve;
     private final ToLongFunction<Ticket> usage;
@@ -48,17 +52,28 @@ final class AdmissionPolicy {
         return new Decision(mine.estimate() <= left ? Decision.Outcome.START : Decision.Outcome.WAIT_FOR_TURN, free);
     }
 
-    /** Whether a build that waited the longest time may start without room: one at a time, in the order of the queue. */
-    static boolean mayForce(Ticket mine, List<Ticket> others) {
-        return queueBefore(mine, others).isEmpty()
-                && others.stream().noneMatch(ticket -> ticket.state() == Ticket.State.FORCED);
+    /**
+     * Whether a build that waited long enough may start without room. The build that came first goes first, whoever
+     * started it, and the memory of the last one that started has to show before the next one follows.
+     */
+    static boolean mayForce(Ticket mine, List<Ticket> others, Instant now) {
+        return others.stream().noneMatch(ticket -> ticket.startedWithin(SETTLING, now))
+                && waitingForMemory(others).noneMatch(ticket -> Ticket.ARRIVAL.compare(ticket, mine) < 0);
     }
 
     private static List<Ticket> queueBefore(Ticket mine, List<Ticket> others) {
-        return others.stream()
-                .filter(ticket -> !ticket.running())
+        return waitingForMemory(others)
                 .filter(ticket -> Ticket.QUEUE.compare(ticket, mine) < 0)
                 .sorted(Ticket.QUEUE)
                 .toList();
+    }
+
+    /** A build that waits for a directory could not use the memory, so it holds nobody back. */
+    private static Stream<Ticket> waitingForMemory(List<Ticket> tickets) {
+        return tickets.stream()
+                .filter(ticket -> !ticket.running())
+                .filter(ticket -> tickets.stream()
+                        .filter(Ticket::running)
+                        .noneMatch(ticket::sharesOutputWith));
     }
 }
