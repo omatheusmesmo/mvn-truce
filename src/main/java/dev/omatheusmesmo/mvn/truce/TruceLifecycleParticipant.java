@@ -2,6 +2,7 @@ package dev.omatheusmesmo.mvn.truce;
 
 import java.io.File;
 import java.io.IOException;
+import java.nio.file.Path;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.Map;
@@ -41,7 +42,9 @@ public class TruceLifecycleParticipant extends AbstractMavenLifecycleParticipant
             refusal = enter(session);
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
+            forget();
         } catch (IOException | RuntimeException | LinkageError e) {
+            forget();
             LOGGER.debug("mvn-truce disabled after an internal problem", e);
         }
         if (refusal.isPresent()) {
@@ -63,14 +66,24 @@ public class TruceLifecycleParticipant extends AbstractMavenLifecycleParticipant
         }
     }
 
+    /** A build that goes on without the extension must not stay in the queue. */
+    private static void forget() {
+        try {
+            new TicketStore(TruceHome.directory()).remove(ProcessHandle.current().pid());
+        } catch (IOException | RuntimeException e) {
+            LOGGER.debug("mvn-truce could not remove the ticket of this build", e);
+        }
+    }
+
     /** Returns the reason when the build must not start. */
     private Optional<String> enter(MavenSession session) throws IOException, InterruptedException {
         MavenExecutionRequest request = session.getRequest();
         Map<String, String> environment = System.getenv();
+        Path root = root(request).toPath();
         TruceConfig config = TruceConfigLoader.load(
                 request.getUserProperties(),
                 environment,
-                root(request).toPath().resolve(PROJECT_CONFIGURATION),
+                root.resolve(PROJECT_CONFIGURATION),
                 TruceHome.userConfiguration());
         LinuxMemory memory = new LinuxMemory();
         Optional<MemorySnapshot> before = memory.snapshot();
@@ -93,22 +106,22 @@ public class TruceLifecycleParticipant extends AbstractMavenLifecycleParticipant
                 process.pid(),
                 Ticket.processStart(process),
                 Instant.now(),
-                false,
+                Ticket.State.WAITING,
                 history.estimate(kind).orElse(config.defaultEstimate()),
                 session.getTopLevelProject().getArtifactId(),
-                agent.orElse(""));
+                agent.orElse(""),
+                Workplace.of(root),
+                BuildKind.writesOutput(request.getGoals()));
 
         AdmissionPolicy policy = new AdmissionPolicy(
                 config.reserveOf(before.get().total()), other -> memory.treeUsage(other.pid()));
-        Gate gate = new Gate(store, policy, () -> memory.snapshot().orElse(before.get()), config.maxWait(), PAUSE);
+        Gate gate = new Gate(store, policy, () -> memory.snapshot().orElse(before.get()), config, PAUSE);
         Gate.Passage passage = gate.enter(ticket, waiting -> tell(messages.waiting(waiting)));
 
-        if (!passage.admitted()) {
-            if (config.onTimeout() == TimeoutAction.FAIL) {
-                store.remove(ticket.pid());
-                return Optional.of(messages.timedOut(passage));
-            }
-            store.save(ticket.admitted());
+        if (passage.result() == Gate.Result.REFUSED) {
+            return Optional.of(messages.timedOut(passage));
+        }
+        if (passage.result() == Gate.Result.FORCED) {
             tell(messages.timedOut(passage));
         } else if (passage.decision().outcome() == Decision.Outcome.START_TOO_LARGE) {
             tell(messages.tooLarge(ticket));

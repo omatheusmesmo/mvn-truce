@@ -6,12 +6,16 @@ import java.nio.channels.FileLock;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
+import java.time.Duration;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 
 /** The builds of this user, one file each. A build that was killed leaves a file that nobody counts. */
 final class TicketStore {
+
+    private static final Duration ABANDONED = Duration.ofDays(1);
 
     private final Path directory;
 
@@ -44,6 +48,18 @@ final class TicketStore {
             ticket.ifPresent(tickets::add);
         }
         return tickets;
+    }
+
+    /** Deletes old files of builds that were killed. */
+    void clean(Instant now) throws IOException {
+        for (Path file : PropertyFiles.list(directory)) {
+            Optional<Ticket> ticket = Ticket.from(PropertyFiles.read(file));
+            if (ticket.isPresent()
+                    && !ticket.get().alive()
+                    && ticket.get().queuedAt().plus(ABANDONED).isBefore(now)) {
+                Files.deleteIfExists(file);
+            }
+        }
     }
 
     /** Whether a build that is already admitted started this process, directly or not. */

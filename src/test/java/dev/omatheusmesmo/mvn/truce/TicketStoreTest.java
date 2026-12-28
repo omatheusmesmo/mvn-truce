@@ -7,6 +7,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
 
@@ -51,9 +52,26 @@ class TicketStoreTest {
     @Test
     void anotherProcessWithTheSameIdDoesNotCount() throws IOException {
         Ticket own = ticketOf(ProcessHandle.current());
-        store.save(new Ticket(own.pid(), own.processStart() - 1, own.queuedAt(), true, 1, "old", ""));
+        store.save(new Ticket(
+                own.pid(), own.processStart() - 1, own.queuedAt(), Ticket.State.RUNNING, 1, "old", "", own.workplace(), true));
 
         assertEquals(List.of(), store.alive());
+    }
+
+    @Test
+    void deletesTheFilesOfKilledBuildsAfterADay() throws Exception {
+        Process process = new ProcessBuilder("sleep", "60").start();
+        Ticket ticket = ticketOf(process.toHandle());
+        store.save(ticket);
+        store.clean(ticket.queuedAt().plus(Duration.ofDays(2)));
+        assertEquals(List.of(ticket), store.alive());
+
+        process.destroyForcibly().waitFor();
+
+        store.clean(ticket.queuedAt().plus(Duration.ofHours(1)));
+        assertEquals(1, PropertyFiles.list(home.resolve("builds")).size());
+        store.clean(ticket.queuedAt().plus(Duration.ofDays(2)));
+        assertEquals(List.of(), PropertyFiles.list(home.resolve("builds")));
     }
 
     @Test
@@ -70,7 +88,7 @@ class TicketStoreTest {
         try {
             assertFalse(store.insideAnotherBuild(child.toHandle()));
 
-            store.save(ticketOf(ProcessHandle.current()).admitted());
+            store.save(ticketOf(ProcessHandle.current()).in(Ticket.State.RUNNING));
 
             assertTrue(store.insideAnotherBuild(child.toHandle()));
             assertFalse(store.insideAnotherBuild(ProcessHandle.current()));
@@ -84,9 +102,11 @@ class TicketStoreTest {
                 process.pid(),
                 Ticket.processStart(process),
                 Instant.parse("2026-12-28T12:00:00Z"),
-                false,
+                Ticket.State.WAITING,
                 100,
                 "sample",
-                "codex");
+                "codex",
+                new Workplace("/work/sample", "main"),
+                true);
     }
 }

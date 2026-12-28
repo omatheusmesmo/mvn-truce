@@ -42,13 +42,17 @@ final class LinuxMemory {
                 .orElse(0L);
     }
 
+    private boolean inside(Path group) {
+        return group != null && group.startsWith(controlGroups);
+    }
+
     private long usage(long pid) {
         return Math.max(0, statistic(lines(proc.resolve(pid + "/status")), "VmRSS:")) / 1024;
     }
 
     private MemorySnapshot limitedByControlGroups(MemorySnapshot host) {
         MemorySnapshot result = host;
-        for (Path group = ownControlGroup(); group != null && group.startsWith(controlGroups); group = group.getParent()) {
+        for (Path group = ownControlGroup(); inside(group); group = group.getParent()) {
             long limit = number(group.resolve("memory.max"));
             if (limit > 0) {
                 long reclaimable = Math.max(0, statistic(lines(group.resolve("memory.stat")), "inactive_file"));

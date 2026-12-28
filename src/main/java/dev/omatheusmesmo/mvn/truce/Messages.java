@@ -5,8 +5,8 @@ import java.util.List;
 import java.util.stream.Collectors;
 
 /**
- * What people and agents read. Agents also get the facts they cannot see: that a silent build is queued and not stuck,
- * and that nothing ran yet. The texts state facts and give no orders, so a cautious agent can still use them.
+ * What people and agents read. Agents also get the facts as {@code key=value} pairs. The texts state what happens and
+ * give no orders, so a cautious agent can still use them.
  */
 final class Messages {
 
@@ -24,45 +24,29 @@ final class Messages {
     }
 
     String waiting(Gate.Waiting waiting) {
-        StringBuilder text = new StringBuilder(PREFIX);
-        if (waiting.waited().compareTo(Duration.ofSeconds(1)) >= 0) {
-            text.append("Still waiting after ").append(format(waiting.waited())).append(". ");
-        }
-        text.append(waiting.decision().outcome() == Decision.Outcome.WAIT_FOR_TURN
-                ? "Waiting for the builds ahead in the queue"
-                : "Waiting for memory");
-        text.append(": this build is expected to use ")
-                .append(Megabytes.format(waiting.ticket().estimate()))
-                .append(" and ")
-                .append(Megabytes.format(waiting.decision().free()))
-                .append(" is free for it.");
-        if (!waiting.running().isEmpty()) {
-            text.append(" Running now: ")
-                    .append(waiting.running().stream().map(Ticket::label).collect(Collectors.joining(", ")))
-                    .append('.');
-        }
-        if (agent) {
-            text.append(" It is queued, not stuck, and no goal has run yet. It starts on its own when there is room")
-                    .append(onTimeout == TimeoutAction.RUN ? ", or anyway after " : ", or fails after ")
-                    .append(format(maxWait))
-                    .append(". Stopping it loses its place, and a second build would only wait behind it.")
-                    .append(" A tool with a shorter time limit needs to run it in the background.");
-        }
-        return text.toString();
+        boolean first = waiting.waited().compareTo(Duration.ofSeconds(1)) < 0;
+        String text = first
+                ? "Queued, no goal has run yet: " + reason(waiting) + ". " + end()
+                : "Still queued after " + format(waiting.waited()) + ": " + reason(waiting) + ".";
+        return PREFIX + text + facts("state=queued reason=" + reasonName(waiting.decision())
+                + " need_mb=" + waiting.ticket().estimate()
+                + " free_mb=" + Math.max(0, waiting.decision().free())
+                + " waited_s=" + waiting.waited().toSeconds());
     }
 
     String timedOut(Gate.Passage passage) {
-        String reason = "no room after waiting " + format(passage.waited()) + ", with "
-                + Megabytes.format(passage.decision().free()) + " free for this build";
-        return PREFIX + (onTimeout == TimeoutAction.RUN
-                ? "Starting anyway: " + reason + ". It may run out of memory."
-                : "Not started: " + reason + ". No goal ran, so this says nothing about the code.");
+        if (onTimeout == TimeoutAction.RUN) {
+            return PREFIX + "Starting after waiting " + format(passage.waited())
+                    + ", although there is still no room for this build." + facts("state=started_without_room");
+        }
+        return PREFIX + "Not started after waiting " + format(passage.waited())
+                + ". No goal ran, so this is not a failure of the code." + facts("state=not_started");
     }
 
     String tooLarge(Ticket ticket) {
         return PREFIX + "Starting without waiting: this build is expected to use "
                 + Megabytes.format(ticket.estimate())
-                + ", more than this computer has after the reserve. It may run out of memory.";
+                + ", more than this computer has after the reserve." + facts("state=started_without_room");
     }
 
     String finished(MemoryRecorder.Recording recording, Duration waited) {
@@ -83,6 +67,38 @@ final class Messages {
                 .limit(LISTED_STEPS)
                 .map(step -> PREFIX + "  " + Megabytes.format(step.megabytes()) + "  " + step.step())
                 .toList();
+    }
+
+    private static String reason(Gate.Waiting waiting) {
+        String running = waiting.running().isEmpty()
+                ? "other programs use the memory"
+                : "running now: "
+                        + waiting.running().stream().map(Ticket::label).collect(Collectors.joining(", "));
+        return switch (waiting.decision().outcome()) {
+            case WAIT_FOR_DIRECTORY -> "another build writes to the same directory, " + running;
+            case WAIT_FOR_TURN -> "builds ahead in the queue go first, " + running;
+            default -> "it needs " + Megabytes.format(waiting.ticket().estimate()) + " and "
+                    + Megabytes.format(waiting.decision().free()) + " is free, " + running;
+        };
+    }
+
+    private static String reasonName(Decision decision) {
+        return switch (decision.outcome()) {
+            case WAIT_FOR_DIRECTORY -> "directory";
+            case WAIT_FOR_TURN -> "turn";
+            default -> "memory";
+        };
+    }
+
+    private String end() {
+        return onTimeout == TimeoutAction.RUN
+                ? "It starts on its own, at the latest after "
+                        + format(maxWait.multipliedBy(Gate.LONGEST_WAIT)) + "."
+                : "It starts on its own when there is room, or ends after " + format(maxWait) + ".";
+    }
+
+    private String facts(String facts) {
+        return agent ? " " + facts : "";
     }
 
     static String format(Duration duration) {

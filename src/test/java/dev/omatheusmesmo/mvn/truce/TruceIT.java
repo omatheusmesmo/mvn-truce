@@ -71,9 +71,9 @@ class TruceIT {
                 maven.project("sample", "<touch file='ran'/>"), AGENT, noRoom("-Dtruce.max-wait=PT2S", "--quiet"));
 
         assertEquals(0, build.exitCode(), build.output());
-        assertTrue(build.output().contains("Waiting for memory"), build.output());
-        assertTrue(build.output().contains("It is queued, not stuck"), build.output());
-        assertTrue(build.output().contains("Starting anyway"), build.output());
+        assertTrue(build.output().contains("Queued, no goal has run yet: it needs 512 MB"), build.output());
+        assertTrue(build.output().contains("state=queued reason=memory need_mb=512 "), build.output());
+        assertTrue(build.output().contains("state=started_without_room"), build.output());
         assertTrue(Files.exists(directory.resolve("sample/ran")));
     }
 
@@ -85,7 +85,7 @@ class TruceIT {
                 noRoom("-Dtruce.max-wait=PT1S", "-Dtruce.on-timeout=fail"));
 
         assertNotEquals(0, build.exitCode(), build.output());
-        assertTrue(build.output().contains("No goal ran, so this says nothing about the code"), build.output());
+        assertTrue(build.output().contains("No goal ran, so this is not a failure of the code. state=not_started"), build.output());
         assertFalse(Files.exists(directory.resolve("sample/ran")));
         assertEquals(List.of(), PropertyFiles.list(maven.truceHome().resolve("builds")));
     }
@@ -101,7 +101,7 @@ class TruceIT {
 
         assertEquals(0, second.exitCode(), second.output());
         assertFalse(first.process().isAlive(), second.output());
-        assertTrue(second.output().contains("Running now: first (claude-code)."), second.output());
+        assertTrue(second.output().contains("running now: first (claude-code)."), second.output());
         assertTrue(second.output().contains("after waiting"), second.output());
     }
 
@@ -112,12 +112,12 @@ class TruceIT {
                 maven.start(maven.project("first", "<echo>holding</echo><sleep seconds='90'/>"), PERSON, roomForOne);
         first.awaitOutput("holding");
         MavenFixture.Build second = maven.start(maven.project("second", ""), PERSON, roomForOne);
-        second.awaitOutput("Waiting for memory");
+        second.awaitOutput("Queued, no goal has run yet");
 
         first.process().destroyForcibly().waitFor();
 
         assertEquals(0, second.exitCode(), second.output());
-        assertFalse(second.output().contains("Starting anyway"), second.output());
+        assertFalse(second.output().contains("Starting after waiting"), second.output());
     }
 
     @Test
@@ -133,7 +133,22 @@ class TruceIT {
         MavenFixture.Build build = maven.start(outer, PERSON, arguments);
 
         assertEquals(0, build.exitCode(), build.output());
-        assertFalse(build.output().contains("Waiting for"), build.output());
+        assertFalse(build.output().contains("Queued"), build.output());
+    }
+
+    @Test
+    void twoBuildsInOneDirectoryTakeTurns() throws Exception {
+        Path project = maven.project("sample", "<echo>holding</echo><sleep seconds='5'/>");
+        List<String> small = List.of("-Dtruce.default-estimate=300M", "-Dtruce.reserve=0", "package");
+        MavenFixture.Build first = maven.start(project, AGENT, small);
+        first.awaitOutput("holding");
+
+        MavenFixture.Build second = maven.start(project, AGENT, small);
+
+        assertEquals(0, second.exitCode(), second.output());
+        assertEquals(0, first.exitCode(), first.output());
+        assertTrue(second.output().contains("another build writes to the same directory"), second.output());
+        assertTrue(second.output().contains("reason=directory"), second.output());
     }
 
     /** Fits only on a computer that uses no memory at all, so the build has to wait. */

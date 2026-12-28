@@ -11,6 +11,8 @@ record Decision(Outcome outcome, long free) {
         /** Larger than the computer allows even when idle, so waiting cannot help. */
         START_TOO_LARGE,
         WAIT_FOR_MEMORY,
+        /** Another build is writing to the same directory. */
+        WAIT_FOR_DIRECTORY,
         WAIT_FOR_TURN
     }
 

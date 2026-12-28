@@ -2,9 +2,12 @@ package dev.omatheusmesmo.mvn.truce;
 
 import static dev.omatheusmesmo.mvn.truce.Decision.Outcome.START;
 import static dev.omatheusmesmo.mvn.truce.Decision.Outcome.START_TOO_LARGE;
+import static dev.omatheusmesmo.mvn.truce.Decision.Outcome.WAIT_FOR_DIRECTORY;
 import static dev.omatheusmesmo.mvn.truce.Decision.Outcome.WAIT_FOR_MEMORY;
 import static dev.omatheusmesmo.mvn.truce.Decision.Outcome.WAIT_FOR_TURN;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.time.Duration;
 import java.time.Instant;
@@ -67,12 +70,48 @@ class AdmissionPolicyTest {
         long tooLong = AdmissionPolicy.PASSING_LIMIT.toSeconds() + 1;
         Ticket large = waiting(1, 10_000, tooLong);
 
-        assertEquals(WAIT_FOR_TURN, decide(waiting(2, 1_000, 10), List.of(large), 6_000, Map.of()));
+        assertEquals(
+                WAIT_FOR_TURN,
+                decide(waiting(2, 1_000, 10), List.of(large, running(3, 500)), 6_000, Map.of(3L, 500L)));
+    }
+
+    @Test
+    void aLargeBuildDoesNotBlockOthersWhileOtherProgramsHoldTheMemory() {
+        long tooLong = AdmissionPolicy.PASSING_LIMIT.toSeconds() + 1;
+        Ticket large = waiting(1, 10_000, tooLong);
+
+        assertEquals(START, decide(waiting(2, 1_000, 10), List.of(large), 6_000, Map.of()));
+    }
+
+    @Test
+    void twoBuildsDoNotWriteToTheSameDirectory() {
+        Ticket first = in("/work/shop", true, 1).in(Ticket.State.RUNNING);
+
+        assertEquals(WAIT_FOR_DIRECTORY, decide(in("/work/shop", true, 2), List.of(first), 25_000, Map.of()));
+        assertEquals(START, decide(in("/work/shop-fix", true, 2), List.of(first), 25_000, Map.of()));
+    }
+
+    @Test
+    void aDevelopmentModeDoesNotBlockItsDirectory() {
+        Ticket development = in("/work/shop", false, 1).in(Ticket.State.RUNNING);
+
+        assertEquals(START, decide(in("/work/shop", true, 2), List.of(development), 25_000, Map.of()));
+    }
+
+    @Test
+    void buildsWithoutRoomStartOneAtATime() {
+        Ticket first = waiting(1, 5_000, 30);
+        Ticket second = waiting(2, 5_000, 10);
+
+        assertTrue(AdmissionPolicy.mayForce(first, List.of(second)));
+        assertFalse(AdmissionPolicy.mayForce(second, List.of(first)));
+        assertFalse(AdmissionPolicy.mayForce(second, List.of(first.in(Ticket.State.FORCED))));
+        assertTrue(AdmissionPolicy.mayForce(second, List.of(first.in(Ticket.State.RUNNING))));
     }
 
     @Test
     void aPersonGoesBeforeAnAgentThatCameFirst() {
-        Ticket agent = new Ticket(1, 0, NOW.minusSeconds(60), false, 5_000, "sample", "claude-code");
+        Ticket agent = ticket(1, 5_000, 60, "claude-code", "/work/1", true);
         Ticket person = waiting(2, 5_000, 5);
 
         assertEquals(START, decide(person, List.of(agent), 9_000, Map.of()));
@@ -87,10 +126,28 @@ class AdmissionPolicyTest {
     }
 
     private static Ticket running(long pid, long estimate) {
-        return waiting(pid, estimate, 100).admitted();
+        return waiting(pid, estimate, 100).in(Ticket.State.RUNNING);
     }
 
     private static Ticket waiting(long pid, long estimate, long secondsAgo) {
-        return new Ticket(pid, 0, NOW.minus(Duration.ofSeconds(secondsAgo)), false, estimate, "sample", "");
+        return ticket(pid, estimate, secondsAgo, "", "/work/" + pid, true);
+    }
+
+    private static Ticket in(String directory, boolean writesOutput, long pid) {
+        return ticket(pid, 1_000, 10, "", directory, writesOutput);
+    }
+
+    private static Ticket ticket(
+            long pid, long estimate, long secondsAgo, String agent, String directory, boolean writesOutput) {
+        return new Ticket(
+                pid,
+                0,
+                NOW.minus(Duration.ofSeconds(secondsAgo)),
+                Ticket.State.WAITING,
+                estimate,
+                "sample",
+                agent,
+                new Workplace(directory, ""),
+                writesOutput);
     }
 }

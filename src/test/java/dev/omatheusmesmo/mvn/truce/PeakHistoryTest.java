@@ -12,8 +12,9 @@ import org.junit.jupiter.api.io.TempDir;
 
 class PeakHistoryTest {
 
-    private static final BuildKind TESTS = new BuildKind("acme:shop", "goals=[verify] tests=all");
-    private static final BuildKind COMPILE = new BuildKind("acme:shop", "goals=[compile] tests=all");
+    private static final BuildKind TESTS = new BuildKind("acme:shop", "goals=[verify] tests=all", true);
+    private static final BuildKind COMPILE = new BuildKind("acme:shop", "goals=[compile] tests=all", false);
+    private static final BuildKind ONE_TEST = new BuildKind("acme:shop", "goals=[verify] tests=some", true);
 
     @TempDir
     Path home;
@@ -29,16 +30,23 @@ class PeakHistoryTest {
     void knowsNothingAboutANewProject() throws IOException {
         history.record(TESTS, 3_000, false);
 
-        assertEquals(OptionalLong.empty(), history.estimate(new BuildKind("acme:other", "goals=[verify]")));
+        assertEquals(OptionalLong.empty(), history.estimate(new BuildKind("acme:other", "goals=[verify]", true)));
     }
 
     @Test
     void prefersTheSameKindOfBuildOverTheLargestOfTheProject() throws IOException {
         history.record(TESTS, 3_000, false);
 
-        assertEquals(OptionalLong.of(3_000), history.estimate(COMPILE));
-        history.record(COMPILE, 400, false);
-        assertEquals(OptionalLong.of(400), history.estimate(COMPILE));
+        assertEquals(OptionalLong.of(3_000), history.estimate(ONE_TEST));
+        history.record(ONE_TEST, 900, false);
+        assertEquals(OptionalLong.of(900), history.estimate(ONE_TEST));
+    }
+
+    @Test
+    void theTestsOfAProjectSayNothingAboutItsCompilation() throws IOException {
+        history.record(TESTS, 3_000, false);
+
+        assertEquals(OptionalLong.empty(), history.estimate(COMPILE));
     }
 
     @Test
