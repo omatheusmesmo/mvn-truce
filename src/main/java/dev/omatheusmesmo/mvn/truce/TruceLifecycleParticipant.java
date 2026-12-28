@@ -8,6 +8,7 @@ import java.time.Instant;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.OptionalLong;
 
 import javax.inject.Named;
 import javax.inject.Singleton;
@@ -127,14 +128,25 @@ public class TruceLifecycleParticipant extends AbstractMavenLifecycleParticipant
             tell(messages.tooLarge(ticket));
         }
 
+        OptionalLong limit = config.limit() && !insideDaemon()
+                ? new MemoryLimit(memory)
+                        .apply(process.pid(), config.limitOf(passage.decision().free(), ticket.estimate()))
+                : OptionalLong.empty();
+        LOGGER.debug("mvn-truce: memory limit in megabytes {}", limit);
+
         MemoryRecorder recorder = new MemoryRecorder(
                 () -> memory.treeUsage(process.pid()),
                 () -> memory.snapshot().map(MemorySnapshot::available).orElse(Long.MAX_VALUE));
         request.setExecutionListener(new StepListener(request.getExecutionListener(), recorder));
         recorder.start(SAMPLING_MILLIS);
         build = new RunningBuild(
-                ticket, kind, store, history, recorder, messages, config.report(), passage.waited());
+                ticket, kind, store, history, recorder, messages, config.report(), passage.waited(), memory, limit);
         return Optional.empty();
+    }
+
+    /** The Maven daemon serves many builds, so a limit made for one of them would stay for all. */
+    private static boolean insideDaemon() {
+        return System.getProperty("mvnd.home") != null;
     }
 
     private static boolean disabled(TruceConfig config, Map<String, String> environment) {
@@ -163,7 +175,9 @@ public class TruceLifecycleParticipant extends AbstractMavenLifecycleParticipant
             MemoryRecorder recorder,
             Messages messages,
             ReportMode report,
-            Duration waited) {
+            Duration waited,
+            LinuxMemory memory,
+            OptionalLong limit) {
 
         void end(MavenSession session) throws IOException {
             recorder.close();
@@ -171,11 +185,17 @@ public class TruceLifecycleParticipant extends AbstractMavenLifecycleParticipant
             store.remove(ticket.pid());
             boolean failed = session.getResult().hasExceptions();
             MemoryRecorder.Recording recording = recorder.recording();
-            history.record(kind, recording.peak(), failed);
+            long killed = limit.isPresent() ? memory.killedInOwnGroup() : 0;
+            if (killed > 0) {
+                history.record(kind, Math.max(recording.peak(), PeakHistory.beyond(limit.getAsLong())), true);
+                tell(messages.reachedLimit(limit.getAsLong(), killed));
+            } else {
+                history.record(kind, recording.peak(), failed);
+            }
             if (report == ReportMode.OFF) {
                 return;
             }
-            if (failed) {
+            if (failed && killed == 0) {
                 FailureAdvice.of(session.getResult().getExceptions(), recording.lowestAvailable())
                         .ifPresent(advice -> LOGGER.warn("{}", Messages.PREFIX + advice));
             }

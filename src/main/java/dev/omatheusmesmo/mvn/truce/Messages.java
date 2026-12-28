@@ -49,6 +49,13 @@ final class Messages {
                 + ", more than this computer has after the reserve." + facts("state=started_without_room");
     }
 
+    String reachedLimit(long limit, long killed) {
+        return PREFIX + "The kernel ended " + (killed == 1 ? "a process" : killed + " processes")
+                + " of this build, which reached its memory limit of " + Megabytes.format(limit)
+                + ". This is not a test failure. The limit was the memory free for the build when it started;"
+                + " truce.limit sets another one." + facts("state=reached_limit limit_mb=" + limit);
+    }
+
     String finished(MemoryRecorder.Recording recording, Duration waited) {
         StringBuilder text = new StringBuilder(PREFIX)
                 .append("Peak memory ")

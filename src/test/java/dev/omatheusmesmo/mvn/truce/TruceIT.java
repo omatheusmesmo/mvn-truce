@@ -4,6 +4,8 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assumptions.assumeFalse;
+import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 import java.io.IOException;
 import java.nio.file.Files;
@@ -149,6 +151,26 @@ class TruceIT {
         assertEquals(0, first.exitCode(), first.output());
         assertTrue(second.output().contains("another build writes to the same directory"), second.output());
         assertTrue(second.output().contains("reason=directory"), second.output());
+    }
+
+    @Test
+    void aBuildThatGrowsTooMuchIsStoppedAlone() throws Exception {
+        String runtime = System.getenv("XDG_RUNTIME_DIR");
+        assumeTrue(runtime != null, "needs the systemd of a user");
+        assumeFalse(new LinuxMemory().limited(), "a limited build keeps the limit it has");
+        String java = Path.of(System.getProperty("java.home"), "bin/java").toString();
+        Path project = maven.project("sample", "<exec executable='" + java + "' failonerror='true'>"
+                + "<arg value='-Xms1g'/><arg value='-Xmx1g'/><arg value='-XX:+AlwaysPreTouch'/>"
+                + "<arg value='-version'/></exec>");
+
+        MavenFixture.Build build = maven.start(
+                project,
+                Map.of("CLAUDECODE", "1", "XDG_RUNTIME_DIR", runtime),
+                List.of("-Dtruce.limit=600M", "-Dtruce.default-estimate=300M", "-Dtruce.reserve=0"));
+
+        assertEquals(1, build.exitCode(), build.output());
+        assertTrue(build.output().contains("reached its memory limit of 600 MB"), build.output());
+        assertTrue(build.output().contains("state=reached_limit limit_mb=600"), build.output());
     }
 
     /** Fits only on a computer that uses no memory at all, so the build has to wait. */

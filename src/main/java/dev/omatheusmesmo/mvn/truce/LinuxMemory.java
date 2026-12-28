@@ -42,6 +42,26 @@ final class LinuxMemory {
                 .orElse(0L);
     }
 
+    /** Whether a control group already limits this process. */
+    boolean limited() {
+        for (Path group = ownControlGroup(); inside(group); group = group.getParent()) {
+            if (number(group.resolve("memory.max")) > 0) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    Optional<String> ownGroupName() {
+        return Optional.ofNullable(ownControlGroup()).map(Path::getFileName).map(Path::toString);
+    }
+
+    /** How many processes the kernel ended because the control group of this process reached its limit. */
+    long killedInOwnGroup() {
+        Path group = ownControlGroup();
+        return group == null ? 0 : Math.max(0, statistic(lines(group.resolve("memory.events")), "oom_kill"));
+    }
+
     private boolean inside(Path group) {
         return group != null && group.startsWith(controlGroups);
     }

@@ -1,6 +1,7 @@
 package dev.omatheusmesmo.mvn.truce;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 
 import java.io.IOException;
 import java.nio.file.Files;
@@ -44,6 +45,17 @@ class TruceConfigLoaderTest {
 
         assertEquals(TimeoutAction.FAIL, config.onTimeout());
         assertEquals(512, config.defaultEstimate());
+    }
+
+    @Test
+    void theLimitCanBeAutomaticOffOrASize() {
+        TruceConfig automatic = load(Map.of("truce.limit", "auto"), Map.of());
+        TruceConfig fixed = load(Map.of("truce.limit", "3G"), Map.of());
+
+        assertEquals(5_000, automatic.limitOf(5_000, 2_000));
+        assertEquals(2_000, automatic.limitOf(-300, 2_000));
+        assertEquals(3_072, fixed.limitOf(5_000, 2_000));
+        assertFalse(load(Map.of("truce.limit", "off"), Map.of()).limit());
     }
 
     private TruceConfig load(Map<String, String> commandLine, Map<String, String> environment) {

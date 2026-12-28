@@ -42,6 +42,10 @@ final class TruceConfigLoader {
                 setting("truce.reserve", TruceConfigLoader::size)
                         .map(OptionalLong::of)
                         .orElse(defaults.reserve()),
+                setting("truce.limit", TruceConfigLoader::onOrSize).orElse(defaults.limit()),
+                setting("truce.limit", TruceConfigLoader::size)
+                        .map(OptionalLong::of)
+                        .orElse(defaults.limitSize()),
                 setting("truce.default-estimate", TruceConfigLoader::size).orElse(defaults.defaultEstimate()),
                 setting("truce.max-wait", TruceConfigLoader::duration).orElse(defaults.maxWait()),
                 setting("truce.on-timeout", value -> constant(TimeoutAction.class, value))
@@ -64,6 +68,13 @@ final class TruceConfigLoader {
 
     private static String variable(String name) {
         return "MVN_" + name.toUpperCase(Locale.ROOT).replace('.', '_').replace('-', '_');
+    }
+
+    private static Optional<Boolean> onOrSize(String value) {
+        if (value.equalsIgnoreCase("off")) {
+            return Optional.of(false);
+        }
+        return value.equalsIgnoreCase("auto") || size(value).isPresent() ? Optional.of(true) : Optional.empty();
     }
 
     private static Optional<Long> size(String value) {
