@@ -28,32 +28,32 @@ class PeakHistoryTest {
 
     @Test
     void knowsNothingAboutANewProject() throws IOException {
-        history.record(TESTS, 3_000, false);
+        history.record(TESTS, 3_000, 2_000, false);
 
         assertEquals(OptionalLong.empty(), history.estimate(new BuildKind("acme:other", "goals=[verify]", true)));
     }
 
     @Test
     void prefersTheSameKindOfBuildOverTheLargestOfTheProject() throws IOException {
-        history.record(TESTS, 3_000, false);
+        history.record(TESTS, 3_000, 2_000, false);
 
         assertEquals(OptionalLong.of(3_000), history.estimate(ONE_TEST));
-        history.record(ONE_TEST, 900, false);
+        history.record(ONE_TEST, 900, 2_000, false);
         assertEquals(OptionalLong.of(900), history.estimate(ONE_TEST));
     }
 
     @Test
     void theTestsOfAProjectSayNothingAboutItsCompilation() throws IOException {
-        history.record(TESTS, 3_000, false);
+        history.record(TESTS, 3_000, 2_000, false);
 
         assertEquals(OptionalLong.empty(), history.estimate(COMPILE));
     }
 
     @Test
     void forgetsAPeakThatRecentBuildsDidNotReach() throws IOException {
-        history.record(TESTS, 5_000, false);
+        history.record(TESTS, 5_000, 2_000, false);
         for (int build = 0; build < 5; build++) {
-            history.record(TESTS, 2_000, false);
+            history.record(TESTS, 2_000, 2_000, false);
         }
 
         assertEquals(OptionalLong.of(2_000), history.estimate(TESTS));
@@ -61,13 +61,20 @@ class PeakHistoryTest {
 
     @Test
     void aFailedBuildCanOnlyRaiseTheEstimate() throws IOException {
-        history.record(TESTS, 3_000, false);
+        history.record(TESTS, 3_000, 2_000, false);
         for (int build = 0; build < 5; build++) {
-            history.record(TESTS, 100, true);
+            history.record(TESTS, 100, 2_000, true);
         }
         assertEquals(OptionalLong.of(3_000), history.estimate(TESTS));
 
-        history.record(TESTS, 6_000, true);
+        history.record(TESTS, 6_000, 2_000, true);
         assertEquals(OptionalLong.of(6_000), history.estimate(TESTS));
+    }
+
+    @Test
+    void aFirstBuildThatFailsEarlyTeachesNothing() throws IOException {
+        history.record(TESTS, 300, 2_000, true);
+
+        assertEquals(OptionalLong.empty(), history.estimate(TESTS));
     }
 }

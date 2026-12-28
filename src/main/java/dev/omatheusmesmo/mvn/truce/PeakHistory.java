@@ -41,12 +41,16 @@ final class PeakHistory {
         return others.stream().mapToLong(Long::longValue).max();
     }
 
-    /** A failed build may have stopped early, so it only counts when it shows that more memory is needed. */
-    void record(BuildKind kind, long peak, boolean failed) throws IOException {
+    /**
+     * A failed build may have stopped early, so it only counts when it needed more than expected.
+     *
+     * @param expected what the build asked for
+     */
+    void record(BuildKind kind, long peak, long expected, boolean failed) throws IOException {
         Properties properties = PropertyFiles.read(file(kind));
         List<Long> peaks = new ArrayList<>(peaks(properties).boxed().toList());
         long highest = peaks.stream().mapToLong(Long::longValue).max().orElse(0);
-        if (peak <= 0 || failed && peak <= highest) {
+        if (peak <= 0 || failed && peak <= Math.max(highest, expected)) {
             return;
         }
         peaks.add(peak);

@@ -58,7 +58,7 @@ final class AdmittedBuild {
         store.remove(ticket.pid());
         MemoryRecorder.Recording recording = recorder.recording();
         Optional<KillWatch.Kills> kills = watch.flatMap(KillWatch::kills);
-        history.record(kind, recording.peak(), failed || kills.isPresent());
+        history.record(kind, recording.peak(), ticket.estimate(), failed || kills.isPresent());
         kills.map(messages::killed).ifPresent(output::warn);
         if (report == ReportMode.OFF) {
             return;
