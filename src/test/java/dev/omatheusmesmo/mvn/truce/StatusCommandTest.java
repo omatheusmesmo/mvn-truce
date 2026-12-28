@@ -9,6 +9,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.time.Instant;
 import java.util.Optional;
+import java.util.Set;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -46,7 +47,8 @@ class StatusCommandTest {
                 "shop",
                 "codex",
                 new Workplace("/work/shop-fix", "fix/\"cart\""),
-                true));
+                Set.of(),
+                false));
     }
 
     private String print(boolean json) throws IOException {

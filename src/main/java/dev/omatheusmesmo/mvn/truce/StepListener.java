@@ -104,7 +104,7 @@ final class StepListener implements ExecutionListener {
     }
 
     private static String label(ExecutionEvent event) {
-        String plugin = event.getMojoExecution().getArtifactId().replaceAll("^maven-|-maven-plugin$|-plugin$", "");
+        String plugin = Goals.shortName(event.getMojoExecution().getArtifactId());
         return event.getProject().getArtifactId() + " " + plugin + ":" + event.getMojoExecution().getGoal();
     }
 }

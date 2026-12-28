@@ -11,6 +11,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -54,7 +55,7 @@ class TicketStoreTest {
     void anotherProcessWithTheSameIdDoesNotCount() throws IOException {
         Ticket own = ticketOf(ProcessHandle.current());
         store.save(new Ticket(
-                own.pid(), own.processStart() - 1, own.queuedAt(), Optional.empty(), 1, "old", "", own.workplace(), true));
+                own.pid(), own.processStart() - 1, own.queuedAt(), Optional.empty(), 1, "old", "", own.workplace(), Set.of(), false));
 
         assertEquals(List.of(), store.alive());
     }
@@ -108,6 +109,7 @@ class TicketStoreTest {
                 "sample",
                 "codex",
                 new Workplace("/work/sample", "main"),
-                true);
+                Set.of("/work/sample"),
+                false);
     }
 }

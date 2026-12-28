@@ -84,7 +84,7 @@ final class Gate {
         boolean directory = decision.outcome() == Decision.Outcome.WAIT_FOR_DIRECTORY;
         return others.stream()
                 .filter(Ticket::running)
-                .filter(other -> !directory || ticket.sharesOutputWith(other))
+                .filter(other -> !directory || ticket.hasToWaitFor(other))
                 .toList();
     }
 

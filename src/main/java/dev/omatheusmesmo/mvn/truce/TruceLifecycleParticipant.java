@@ -5,9 +5,12 @@ import java.io.IOException;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
+import java.util.stream.Collectors;
 
 import javax.inject.Named;
 import javax.inject.Singleton;
@@ -16,6 +19,7 @@ import org.apache.maven.AbstractMavenLifecycleParticipant;
 import org.apache.maven.MavenExecutionException;
 import org.apache.maven.execution.MavenExecutionRequest;
 import org.apache.maven.execution.MavenSession;
+import org.apache.maven.project.MavenProject;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -111,7 +115,8 @@ public class TruceLifecycleParticipant extends AbstractMavenLifecycleParticipant
                 session.getTopLevelProject().getArtifactId(),
                 agent.orElse(""),
                 Workplace.of(root),
-                BuildKind.writesOutput(request.getGoals()));
+                Goals.writeOutput(request.getGoals()) ? directories(session.getProjects()) : Set.of(),
+                Goals.longRunning(request.getGoals()));
 
         AdmissionPolicy policy = new AdmissionPolicy(
                 config.reserveOf(before.get().total()), other -> memory.treeUsage(other.pid()));
@@ -160,6 +165,13 @@ public class TruceLifecycleParticipant extends AbstractMavenLifecycleParticipant
         } else {
             System.err.println(message);
         }
+    }
+
+    /** Only the modules of this build, so builds of different modules of one project can run together. */
+    private static Set<String> directories(List<MavenProject> projects) {
+        return projects.stream()
+                .map(project -> Workplace.realPath(project.getBasedir().toPath()).toString())
+                .collect(Collectors.toUnmodifiableSet());
     }
 
     private static File root(MavenExecutionRequest request) {

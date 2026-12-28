@@ -2,16 +2,20 @@ package dev.omatheusmesmo.mvn.truce;
 
 import java.time.Duration;
 import java.time.Instant;
+import java.util.Collections;
 import java.util.Comparator;
 import java.util.Optional;
 import java.util.Properties;
+import java.util.Set;
+import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 /**
  * One build known to the other builds of this user. The start time of the process tells a build that is still alive
  * from an unrelated process that got the same id later.
  *
- * @param writesOutput whether the build writes to the {@code target} directories for its whole duration, unlike a
- *                     development mode that stays open for hours
+ * @param outputs     the directories of the modules that the build writes to
+ * @param longRunning whether this is a development mode, which stays open for hours and mostly waits
  */
 record Ticket(
         long pid,
@@ -22,7 +26,10 @@ record Ticket(
         String project,
         String agent,
         Workplace workplace,
-        boolean writesOutput) {
+        Set<String> outputs,
+        boolean longRunning) {
+
+    private static final String SEPARATOR = "\n";
 
     static final Comparator<Ticket> ARRIVAL =
             Comparator.comparing(Ticket::queuedAt).thenComparing(Ticket::pid);
@@ -33,7 +40,16 @@ record Ticket(
 
     Ticket started(Instant time) {
         return new Ticket(
-                pid, processStart, queuedAt, Optional.of(time), estimate, project, agent, workplace, writesOutput);
+                pid,
+                processStart,
+                queuedAt,
+                Optional.of(time),
+                estimate,
+                project,
+                agent,
+                workplace,
+                outputs,
+                longRunning);
     }
 
     boolean running() {
@@ -47,8 +63,9 @@ record Ticket(
                 .isPresent();
     }
 
-    boolean sharesOutputWith(Ticket other) {
-        return writesOutput && other.writesOutput && workplace.directory().equals(other.workplace.directory());
+    /** Whether this build has to wait because the other one writes to one of its directories. */
+    boolean hasToWaitFor(Ticket other) {
+        return other.running() && !other.longRunning && !Collections.disjoint(outputs, other.outputs);
     }
 
     boolean alive() {
@@ -84,7 +101,8 @@ record Ticket(
         properties.setProperty("agent", agent);
         properties.setProperty("directory", workplace.directory());
         properties.setProperty("branch", workplace.branch());
-        properties.setProperty("writes-output", Boolean.toString(writesOutput));
+        properties.setProperty("outputs", String.join(SEPARATOR, outputs));
+        properties.setProperty("long-running", Boolean.toString(longRunning));
         return properties;
     }
 
@@ -99,7 +117,10 @@ record Ticket(
                     properties.getProperty("project", "unknown"),
                     properties.getProperty("agent", ""),
                     new Workplace(properties.getProperty("directory", ""), properties.getProperty("branch", "")),
-                    Boolean.parseBoolean(properties.getProperty("writes-output"))));
+                    Stream.of(properties.getProperty("outputs", "").split(SEPARATOR))
+                            .filter(output -> !output.isEmpty())
+                            .collect(Collectors.toUnmodifiableSet()),
+                    Boolean.parseBoolean(properties.getProperty("long-running"))));
         } catch (RuntimeException e) {
             return Optional.empty();
         }

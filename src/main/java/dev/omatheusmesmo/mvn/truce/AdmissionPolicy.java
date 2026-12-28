@@ -10,7 +10,7 @@ final class AdmissionPolicy {
 
     /**
      * Smaller builds may pass one that does not fit yet, but not forever. The limit does not count while no build is
-     * running: then other programs hold the memory, and keeping it free for the large build would not help it.
+     * running that will end by itself: then keeping the memory free for the large build would not help it.
      */
     static final Duration PASSING_LIMIT = Duration.ofMinutes(2);
 
@@ -27,15 +27,17 @@ final class AdmissionPolicy {
 
     Decision decide(Ticket mine, List<Ticket> others, MemorySnapshot memory, Instant now) {
         List<Ticket> running = others.stream().filter(Ticket::running).toList();
+        boolean noneWillEnd = running.stream().allMatch(Ticket::longRunning);
         long expected = running.stream()
+                .filter(ticket -> !ticket.longRunning() || ticket.startedWithin(SETTLING, now))
                 .mapToLong(ticket -> Math.max(0, ticket.estimate() - usage.applyAsLong(ticket)))
                 .sum();
         long free = memory.available() - expected - reserve;
 
-        if (running.stream().anyMatch(mine::sharesOutputWith)) {
+        if (running.stream().anyMatch(mine::hasToWaitFor)) {
             return new Decision(Decision.Outcome.WAIT_FOR_DIRECTORY, free);
         }
-        if (running.isEmpty() && mine.estimate() + reserve > memory.total()) {
+        if (noneWillEnd && mine.estimate() + reserve > memory.total()) {
             return new Decision(Decision.Outcome.START_TOO_LARGE, free);
         }
         if (mine.estimate() > free) {
@@ -44,7 +46,7 @@ final class AdmissionPolicy {
         long left = free;
         for (Ticket ahead : queueBefore(mine, others)) {
             boolean keepsItsPlace =
-                    !running.isEmpty() && ahead.queuedAt().plus(PASSING_LIMIT).isBefore(now);
+                    !noneWillEnd && ahead.queuedAt().plus(PASSING_LIMIT).isBefore(now);
             if (keepsItsPlace || ahead.estimate() <= left) {
                 left -= ahead.estimate();
             }
@@ -72,8 +74,6 @@ final class AdmissionPolicy {
     private static Stream<Ticket> waitingForMemory(List<Ticket> tickets) {
         return tickets.stream()
                 .filter(ticket -> !ticket.running())
-                .filter(ticket -> tickets.stream()
-                        .filter(Ticket::running)
-                        .noneMatch(ticket::sharesOutputWith));
+                .filter(ticket -> tickets.stream().noneMatch(ticket::hasToWaitFor));
     }
 }

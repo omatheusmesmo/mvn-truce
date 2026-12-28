@@ -14,6 +14,7 @@ import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 
 import org.junit.jupiter.api.Test;
 
@@ -87,17 +88,40 @@ class AdmissionPolicyTest {
 
     @Test
     void twoBuildsDoNotWriteToTheSameDirectory() {
-        Ticket first = in("/work/shop", true, 1).started(EARLIER);
+        Ticket root = writingTo(1, "/work/shop", "/work/shop/core", "/work/shop/web").started(EARLIER);
+        Ticket core = writingTo(1, "/work/shop/core").started(EARLIER);
 
-        assertEquals(WAIT_FOR_DIRECTORY, decide(in("/work/shop", true, 2), List.of(first), 25_000, Map.of()));
-        assertEquals(START, decide(in("/work/shop-fix", true, 2), List.of(first), 25_000, Map.of()));
+        assertEquals(WAIT_FOR_DIRECTORY, decide(writingTo(2, "/work/shop/core"), List.of(root), 25_000, Map.of()));
+        assertEquals(START, decide(writingTo(2, "/work/shop/web"), List.of(core), 25_000, Map.of()));
+        assertEquals(START, decide(writingTo(2), List.of(root), 25_000, Map.of()));
     }
 
     @Test
-    void aDevelopmentModeDoesNotBlockItsDirectory() {
-        Ticket development = in("/work/shop", false, 1).started(EARLIER);
+    void aDevelopmentModeWaitsForItsDirectoryButDoesNotKeepIt() {
+        Ticket build = writingTo(1, "/work/shop");
+        Ticket development = longRunning(2, "/work/shop");
 
-        assertEquals(START, decide(in("/work/shop", true, 2), List.of(development), 25_000, Map.of()));
+        assertEquals(WAIT_FOR_DIRECTORY, decide(development, List.of(build.started(EARLIER)), 25_000, Map.of()));
+        assertEquals(START, decide(build, List.of(development.started(EARLIER)), 25_000, Map.of()));
+    }
+
+    @Test
+    void aDevelopmentModeKeepsMemoryOnlyWhileItStarts() {
+        Ticket development = longRunning(1);
+        Ticket mine = waiting(2, 4_000, 0);
+
+        assertEquals(
+                WAIT_FOR_MEMORY, decide(mine, List.of(development.started(NOW.minusSeconds(30))), 7_500, Map.of()));
+        assertEquals(START, decide(mine, List.of(development.started(EARLIER)), 7_500, Map.of()));
+    }
+
+    @Test
+    void aBuildDoesNotWaitForADevelopmentModeToEnd() {
+        Ticket development = longRunning(3).started(EARLIER);
+        Ticket large = waiting(1, 10_000, AdmissionPolicy.PASSING_LIMIT.toSeconds() + 1);
+
+        assertEquals(START_TOO_LARGE, decide(waiting(1, 40_000, 0), List.of(development), 20_000, Map.of()));
+        assertEquals(START, decide(waiting(2, 1_000, 10), List.of(large, development), 6_000, Map.of()));
     }
 
     @Test
@@ -114,7 +138,7 @@ class AdmissionPolicyTest {
 
     @Test
     void anAgentThatCameFirstIsNotForcedToWaitForEveryPerson() {
-        Ticket agent = ticket(1, 5_000, 60, "claude-code", "/work/1", true);
+        Ticket agent = ticket(1, 5_000, 60, "claude-code");
         Ticket person = waiting(2, 5_000, 5);
 
         assertTrue(AdmissionPolicy.mayForce(agent, List.of(person), NOW));
@@ -123,8 +147,8 @@ class AdmissionPolicyTest {
 
     @Test
     void aBuildThatWaitsForADirectoryHoldsNobodyBack() {
-        Ticket running = in("/work/shop", true, 1).started(EARLIER);
-        Ticket blocked = ticket(2, 9_000, 300, "", "/work/shop", true);
+        Ticket running = writingTo(1, "/work/shop").started(EARLIER);
+        Ticket blocked = ticket(2, 5_000, 300, "", Set.of("/work/shop"), false);
         Ticket mine = waiting(3, 5_000, 10);
 
         assertEquals(START, decide(mine, List.of(running, blocked), 9_000, Map.of(1L, 1_000L)));
@@ -133,7 +157,7 @@ class AdmissionPolicyTest {
 
     @Test
     void aPersonGoesBeforeAnAgentThatCameFirst() {
-        Ticket agent = ticket(1, 5_000, 60, "claude-code", "/work/1", true);
+        Ticket agent = ticket(1, 5_000, 60, "claude-code");
         Ticket person = waiting(2, 5_000, 5);
 
         assertEquals(START, decide(person, List.of(agent), 9_000, Map.of()));
@@ -152,15 +176,23 @@ class AdmissionPolicyTest {
     }
 
     private static Ticket waiting(long pid, long estimate, long secondsAgo) {
-        return ticket(pid, estimate, secondsAgo, "", "/work/" + pid, true);
+        return ticket(pid, estimate, secondsAgo, "");
     }
 
-    private static Ticket in(String directory, boolean writesOutput, long pid) {
-        return ticket(pid, 1_000, 10, "", directory, writesOutput);
+    private static Ticket ticket(long pid, long estimate, long secondsAgo, String agent) {
+        return ticket(pid, estimate, secondsAgo, agent, Set.of("/work/" + pid), false);
+    }
+
+    private static Ticket writingTo(long pid, String... outputs) {
+        return ticket(pid, 1_000, 10, "", Set.of(outputs), false);
+    }
+
+    private static Ticket longRunning(long pid, String... outputs) {
+        return ticket(pid, 1_000, 10, "", Set.of(outputs), true);
     }
 
     private static Ticket ticket(
-            long pid, long estimate, long secondsAgo, String agent, String directory, boolean writesOutput) {
+            long pid, long estimate, long secondsAgo, String agent, Set<String> outputs, boolean longRunning) {
         return new Ticket(
                 pid,
                 0,
@@ -169,7 +201,8 @@ class AdmissionPolicyTest {
                 estimate,
                 "sample",
                 agent,
-                new Workplace(directory, ""),
-                writesOutput);
+                new Workplace("/work", ""),
+                outputs,
+                longRunning);
     }
 }

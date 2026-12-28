@@ -11,13 +11,17 @@ record Workplace(String directory, String branch) {
     private static final String WORKTREE = "gitdir: ";
 
     static Workplace of(Path root) {
-        Path directory = root.toAbsolutePath().normalize();
-        try {
-            directory = directory.toRealPath();
-        } catch (IOException e) {
-            return new Workplace(directory.toString(), "");
-        }
+        Path directory = realPath(root);
         return new Workplace(directory.toString(), branchOf(directory));
+    }
+
+    /** The same for all names of a directory, such as the ones with symbolic links. */
+    static Path realPath(Path path) {
+        try {
+            return path.toRealPath();
+        } catch (IOException e) {
+            return path.toAbsolutePath().normalize();
+        }
     }
 
     String name() {
