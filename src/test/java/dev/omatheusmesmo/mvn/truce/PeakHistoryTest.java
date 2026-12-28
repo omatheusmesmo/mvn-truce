@@ -1,0 +1,65 @@
+package dev.omatheusmesmo.mvn.truce;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+
+import java.io.IOException;
+import java.nio.file.Path;
+import java.util.OptionalLong;
+
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+class PeakHistoryTest {
+
+    private static final BuildKind TESTS = new BuildKind("acme:shop", "goals=[verify] tests=all");
+    private static final BuildKind COMPILE = new BuildKind("acme:shop", "goals=[compile] tests=all");
+
+    @TempDir
+    Path home;
+
+    private PeakHistory history;
+
+    @BeforeEach
+    void create() {
+        history = new PeakHistory(home);
+    }
+
+    @Test
+    void knowsNothingAboutANewProject() throws IOException {
+        history.record(TESTS, 3_000, false);
+
+        assertEquals(OptionalLong.empty(), history.estimate(new BuildKind("acme:other", "goals=[verify]")));
+    }
+
+    @Test
+    void prefersTheSameKindOfBuildOverTheLargestOfTheProject() throws IOException {
+        history.record(TESTS, 3_000, false);
+
+        assertEquals(OptionalLong.of(3_000), history.estimate(COMPILE));
+        history.record(COMPILE, 400, false);
+        assertEquals(OptionalLong.of(400), history.estimate(COMPILE));
+    }
+
+    @Test
+    void forgetsAPeakThatRecentBuildsDidNotReach() throws IOException {
+        history.record(TESTS, 5_000, false);
+        for (int build = 0; build < 5; build++) {
+            history.record(TESTS, 2_000, false);
+        }
+
+        assertEquals(OptionalLong.of(2_000), history.estimate(TESTS));
+    }
+
+    @Test
+    void aFailedBuildCanOnlyRaiseTheEstimate() throws IOException {
+        history.record(TESTS, 3_000, false);
+        for (int build = 0; build < 5; build++) {
+            history.record(TESTS, 100, true);
+        }
+        assertEquals(OptionalLong.of(3_000), history.estimate(TESTS));
+
+        history.record(TESTS, 6_000, true);
+        assertEquals(OptionalLong.of(6_000), history.estimate(TESTS));
+    }
+}

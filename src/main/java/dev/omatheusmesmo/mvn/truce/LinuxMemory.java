@@ -1,0 +1,102 @@
+package dev.omatheusmesmo.mvn.truce;
+
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.List;
+import java.util.Optional;
+
+/** Reads what the kernel reports, from {@code /proc} and the version 2 control groups. */
+final class LinuxMemory {
+
+    private static final long BYTES_PER_MEGABYTE = 1024L * 1024;
+
+    private final Path proc;
+    private final Path controlGroups;
+
+    LinuxMemory() {
+        this(Path.of("/proc"), Path.of("/sys/fs/cgroup"));
+    }
+
+    LinuxMemory(Path proc, Path controlGroups) {
+        this.proc = proc;
+        this.controlGroups = controlGroups;
+    }
+
+    /** Empty where the kernel does not report it, for example on macOS and Windows. */
+    Optional<MemorySnapshot> snapshot() {
+        List<String> lines = lines(proc.resolve("meminfo"));
+        long total = statistic(lines, "MemTotal:") / 1024;
+        long available = statistic(lines, "MemAvailable:") / 1024;
+        if (total <= 0 || available < 0) {
+            return Optional.empty();
+        }
+        return Optional.of(limitedByControlGroups(new MemorySnapshot(total, available)));
+    }
+
+    /** Resident memory of a process and everything it started. Pages shared by several processes count for each. */
+    long treeUsage(long pid) {
+        return ProcessHandle.of(pid)
+                .map(process -> usage(pid)
+                        + process.descendants().mapToLong(child -> usage(child.pid())).sum())
+                .orElse(0L);
+    }
+
+    private long usage(long pid) {
+        return Math.max(0, statistic(lines(proc.resolve(pid + "/status")), "VmRSS:")) / 1024;
+    }
+
+    private MemorySnapshot limitedByControlGroups(MemorySnapshot host) {
+        MemorySnapshot result = host;
+        for (Path group = ownControlGroup(); group != null && group.startsWith(controlGroups); group = group.getParent()) {
+            long limit = number(group.resolve("memory.max"));
+            if (limit > 0) {
+                long reclaimable = Math.max(0, statistic(lines(group.resolve("memory.stat")), "inactive_file"));
+                long used = Math.max(0, number(group.resolve("memory.current")) - reclaimable);
+                result = new MemorySnapshot(
+                        Math.min(result.total(), limit / BYTES_PER_MEGABYTE),
+                        Math.min(result.available(), Math.max(0, limit - used) / BYTES_PER_MEGABYTE));
+            }
+        }
+        return result;
+    }
+
+    private Path ownControlGroup() {
+        return lines(proc.resolve("self/cgroup")).stream()
+                .filter(line -> line.startsWith("0::/"))
+                .map(line -> controlGroups.resolve(line.substring("0::/".length())).normalize())
+                .findFirst()
+                .orElse(null);
+    }
+
+    private static long statistic(List<String> lines, String name) {
+        for (String line : lines) {
+            String[] fields = line.trim().split("\\s+");
+            if (fields.length > 1 && fields[0].equals(name)) {
+                return parse(fields[1]);
+            }
+        }
+        return -1;
+    }
+
+    private static long number(Path file) {
+        List<String> lines = lines(file);
+        return lines.isEmpty() ? -1 : parse(lines.get(0).trim());
+    }
+
+    private static long parse(String value) {
+        try {
+            return Long.parseLong(value);
+        } catch (NumberFormatException e) {
+            return -1;
+        }
+    }
+
+    private static List<String> lines(Path file) {
+        try {
+            return Files.readAllLines(file);
+        } catch (IOException e) {
+            return List.of();
+        }
+    }
+}

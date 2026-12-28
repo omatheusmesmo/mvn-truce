@@ -1,0 +1,92 @@
+package dev.omatheusmesmo.mvn.truce;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.time.Instant;
+import java.util.List;
+
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+class TicketStoreTest {
+
+    @TempDir
+    Path home;
+
+    private TicketStore store;
+
+    @BeforeEach
+    void create() {
+        store = new TicketStore(home);
+    }
+
+    @Test
+    void keepsTheTicketsOfLivingBuilds() throws IOException {
+        Ticket ticket = ticketOf(ProcessHandle.current());
+        store.save(ticket);
+
+        assertEquals(List.of(ticket), store.alive());
+
+        store.remove(ticket.pid());
+        assertEquals(List.of(), store.alive());
+    }
+
+    @Test
+    void aKilledBuildDoesNotCount() throws Exception {
+        Process process = new ProcessBuilder("sleep", "60").start();
+        store.save(ticketOf(process.toHandle()));
+        assertEquals(1, store.alive().size());
+
+        process.destroyForcibly().waitFor();
+
+        assertEquals(List.of(), store.alive());
+    }
+
+    @Test
+    void anotherProcessWithTheSameIdDoesNotCount() throws IOException {
+        Ticket own = ticketOf(ProcessHandle.current());
+        store.save(new Ticket(own.pid(), own.processStart() - 1, own.queuedAt(), true, 1, "old", ""));
+
+        assertEquals(List.of(), store.alive());
+    }
+
+    @Test
+    void ignoresADamagedFile() throws IOException {
+        Files.createDirectories(home.resolve("builds"));
+        Files.writeString(home.resolve("builds/12.properties"), "pid=not a number");
+
+        assertEquals(List.of(), store.alive());
+    }
+
+    @Test
+    void recognizesAProcessStartedByABuild() throws Exception {
+        Process child = new ProcessBuilder("sleep", "60").start();
+        try {
+            assertFalse(store.insideAnotherBuild(child.toHandle()));
+
+            store.save(ticketOf(ProcessHandle.current()).admitted());
+
+            assertTrue(store.insideAnotherBuild(child.toHandle()));
+            assertFalse(store.insideAnotherBuild(ProcessHandle.current()));
+        } finally {
+            child.destroyForcibly();
+        }
+    }
+
+    private static Ticket ticketOf(ProcessHandle process) {
+        return new Ticket(
+                process.pid(),
+                Ticket.processStart(process),
+                Instant.parse("2026-12-28T12:00:00Z"),
+                false,
+                100,
+                "sample",
+                "codex");
+    }
+}

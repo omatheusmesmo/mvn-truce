@@ -1,0 +1,87 @@
+package dev.omatheusmesmo.mvn.truce;
+
+import java.nio.file.Path;
+import java.time.Duration;
+import java.time.format.DateTimeParseException;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Optional;
+import java.util.OptionalLong;
+import java.util.Properties;
+import java.util.function.Function;
+import java.util.stream.Stream;
+
+/** Looks up each setting in the command line, the environment, the project file and the file of the user, in order. */
+final class TruceConfigLoader {
+
+    private final Properties commandLine;
+    private final Map<String, String> environment;
+    private final Properties project;
+    private final Properties user;
+
+    private TruceConfigLoader(
+            Properties commandLine, Map<String, String> environment, Properties project, Properties user) {
+        this.commandLine = commandLine;
+        this.environment = environment;
+        this.project = project;
+        this.user = user;
+    }
+
+    static TruceConfig load(
+            Properties commandLine, Map<String, String> environment, Path projectFile, Path userFile) {
+        return new TruceConfigLoader(
+                        commandLine, environment, PropertyFiles.read(projectFile), PropertyFiles.read(userFile))
+                .resolve();
+    }
+
+    private TruceConfig resolve() {
+        TruceConfig defaults = TruceConfig.defaults();
+        return new TruceConfig(
+                setting("truce.mode", value -> constant(TruceMode.class, value)).orElse(defaults.mode()),
+                setting("truce.reserve", TruceConfigLoader::size)
+                        .map(OptionalLong::of)
+                        .orElse(defaults.reserve()),
+                setting("truce.default-estimate", TruceConfigLoader::size).orElse(defaults.defaultEstimate()),
+                setting("truce.max-wait", TruceConfigLoader::duration).orElse(defaults.maxWait()),
+                setting("truce.on-timeout", value -> constant(TimeoutAction.class, value))
+                        .orElse(defaults.onTimeout()),
+                setting("truce.report", value -> constant(ReportMode.class, value)).orElse(defaults.report()));
+    }
+
+    private <T> Optional<T> setting(String name, Function<String, Optional<T>> parser) {
+        return Stream.of(
+                        commandLine.getProperty(name),
+                        environment.get(variable(name)),
+                        project.getProperty(name),
+                        user.getProperty(name))
+                .filter(Objects::nonNull)
+                .map(String::trim)
+                .map(parser)
+                .flatMap(Optional::stream)
+                .findFirst();
+    }
+
+    private static String variable(String name) {
+        return "MVN_" + name.toUpperCase(Locale.ROOT).replace('.', '_').replace('-', '_');
+    }
+
+    private static Optional<Long> size(String value) {
+        OptionalLong size = Megabytes.parse(value);
+        return size.isPresent() ? Optional.of(size.getAsLong()) : Optional.empty();
+    }
+
+    private static Optional<Duration> duration(String value) {
+        try {
+            return Optional.of(Duration.parse(value)).filter(duration -> !duration.isNegative());
+        } catch (DateTimeParseException e) {
+            return Optional.empty();
+        }
+    }
+
+    private static <E extends Enum<E>> Optional<E> constant(Class<E> type, String value) {
+        return Stream.of(type.getEnumConstants())
+                .filter(constant -> constant.name().equalsIgnoreCase(value))
+                .findFirst();
+    }
+}
