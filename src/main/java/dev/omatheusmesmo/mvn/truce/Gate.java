@@ -57,14 +57,16 @@ final class Gate {
     private Passage queue(Ticket ticket, Consumer<Waiting> onWaiting) throws IOException, InterruptedException {
         long began = System.nanoTime();
         Duration nextNotice = Duration.ZERO;
+        boolean announced = false;
         while (true) {
             Duration waited = Duration.ofNanos(System.nanoTime() - began);
             Attempt attempt = store.exclusively(() -> attempt(ticket, waited));
             if (attempt.result().isPresent()) {
-                return new Passage(attempt.result().get(), waited, attempt.decision());
+                return new Passage(attempt.result().get(), waited, attempt.decision(), announced);
             }
             if (waited.compareTo(nextNotice) >= 0) {
                 onWaiting.accept(new Waiting(ticket, attempt.decision(), attempt.running(), waited));
+                announced = true;
                 nextNotice = waited.plus(REMINDER);
             }
             Thread.sleep(pause.toMillis());
@@ -124,6 +126,7 @@ final class Gate {
     record Waiting(Ticket ticket, Decision decision, List<Ticket> running, Duration waited) {
     }
 
-    record Passage(Result result, Duration waited, Decision decision) {
+    /** @param announced whether somebody was told that the build waits */
+    record Passage(Result result, Duration waited, Decision decision, boolean announced) {
     }
 }

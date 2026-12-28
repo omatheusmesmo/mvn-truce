@@ -210,13 +210,15 @@ class TruceIT {
         MavenFixture.Build first =
                 maven.start(maven.project("first", "<echo>holding</echo><sleep seconds='90'/>"), PERSON, roomForOne);
         first.awaitOutput("holding");
-        MavenFixture.Build second = maven.start(maven.project("second", ""), PERSON, roomForOne);
+        MavenFixture.Build second = maven.start(
+                maven.project("second", ""), PERSON, Stream.concat(roomForOne.stream(), Stream.of("--quiet")).toList());
         second.awaitOutput("Queued and not started yet");
 
         first.process().destroyForcibly().waitFor();
 
         assertEquals(0, second.exitCode(), second.output());
         assertFalse(second.output().contains("Starting after waiting"), second.output());
+        assertTrue(second.output().contains("[mvn-truce] Started after waiting "), second.output());
     }
 
     @Test

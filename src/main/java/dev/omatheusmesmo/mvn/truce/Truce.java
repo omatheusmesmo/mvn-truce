@@ -88,6 +88,8 @@ final class Truce {
             output.warn(messages.timedOut(passage));
         } else if (passage.decision().outcome() == Decision.Outcome.START_TOO_LARGE) {
             output.warn(messages.tooLarge(ticket));
+        } else if (passage.announced()) {
+            output.warn(messages.started(passage));
         }
         if (ProcessTable.sandboxed() && config.report() != ReportMode.OFF) {
             output.warn(messages.sandboxed());

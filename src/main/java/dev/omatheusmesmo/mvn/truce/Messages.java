@@ -44,8 +44,14 @@ final class Messages {
                 + ". Nothing ran, so this is not a failure of the code." + facts("state=not_started");
     }
 
+    /** Ends what a waiting message began, since a quiet build shows nothing else before it is done. */
+    String started(Gate.Passage passage) {
+        return PREFIX + "Started after waiting " + format(passage.waited()) + "."
+                + facts("state=running waited_s=" + passage.waited().toSeconds());
+    }
+
     String tooLarge(Ticket ticket) {
-        return PREFIX + "Starting without waiting: this build is expected to use "
+        return PREFIX + "Starting although there is no room: this build is expected to use "
                 + Megabytes.format(ticket.estimate())
                 + ", more than this computer has after the reserve." + facts("state=started_without_room");
     }

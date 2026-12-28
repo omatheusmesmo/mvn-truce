@@ -1,6 +1,7 @@
 package dev.omatheusmesmo.mvn.truce;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -51,6 +52,7 @@ class GateTest {
         Ticket ticket = ticketOf(ProcessHandle.current());
 
         assertEquals(Gate.Result.ADMITTED, enter(ticket, () -> ROOM, "run").result());
+        assertFalse(enter(ticket, () -> ROOM, "run").announced());
         assertEquals(1, store.alive().size());
         assertTrue(store.alive().get(0).startedWithin(Duration.ofMinutes(1), Instant.now()));
     }
@@ -85,6 +87,7 @@ class GateTest {
 
         assertEquals(Gate.Result.FORCED, passage.result());
         assertTrue(passage.waited().compareTo(MAX_WAIT) >= 0);
+        assertTrue(passage.announced());
         assertEquals(1, notices.size());
         assertEquals(1, notices.get(0).running().size());
     }
