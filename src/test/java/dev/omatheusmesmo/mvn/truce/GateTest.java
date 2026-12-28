@@ -157,7 +157,7 @@ class GateTest {
     private static Ticket in(String directory, ProcessHandle process) {
         return new Ticket(
                 process.pid(),
-                Ticket.processStart(process),
+                ProcessTable.start(process.pid()).orElseThrow(),
                 Instant.parse("2026-12-28T12:00:00Z"),
                 Optional.empty(),
                 2_000,

@@ -65,23 +65,40 @@ class TicketStoreTest {
         Process process = new ProcessBuilder("sleep", "60").start();
         Ticket ticket = ticketOf(process.toHandle());
         store.save(ticket);
-        store.clean(ticket.queuedAt().plus(Duration.ofDays(2)));
+        Instant saved = Instant.now();
+        store.clean(saved.plus(Duration.ofDays(2)));
         assertEquals(List.of(ticket), store.alive());
 
         process.destroyForcibly().waitFor();
 
-        store.clean(ticket.queuedAt().plus(Duration.ofHours(1)));
+        store.clean(saved.plus(Duration.ofHours(1)));
         assertEquals(1, PropertyFiles.list(home.resolve("builds")).size());
-        store.clean(ticket.queuedAt().plus(Duration.ofDays(2)));
+        store.clean(saved.plus(Duration.ofDays(2)));
         assertEquals(List.of(), PropertyFiles.list(home.resolve("builds")));
+    }
+
+    @Test
+    void buildsInASandboxKeepTicketsOfTheirOwn() throws IOException {
+        Ticket ticket = ticketOf(ProcessHandle.current());
+        TicketStore sandbox = new TicketStore(home, "1");
+        store.save(ticket);
+        sandbox.save(ticket.started(Instant.now()));
+
+        assertEquals(List.of(ticket), store.alive());
+
+        sandbox.remove(ticket.pid());
+        assertEquals(List.of(ticket), store.alive());
     }
 
     @Test
     void ignoresADamagedFile() throws IOException {
         Files.createDirectories(home.resolve("builds"));
-        Files.writeString(home.resolve("builds/12.properties"), "pid=not a number");
+        Files.writeString(
+                home.resolve("builds").resolve(ProcessTable.namespace() + "-12.properties"), "pid=not a number");
 
         assertEquals(List.of(), store.alive());
+        store.clean(Instant.now().plus(Duration.ofDays(2)));
+        assertEquals(List.of(), PropertyFiles.list(home.resolve("builds")));
     }
 
     @Test
@@ -102,7 +119,7 @@ class TicketStoreTest {
     private static Ticket ticketOf(ProcessHandle process) {
         return new Ticket(
                 process.pid(),
-                Ticket.processStart(process),
+                ProcessTable.start(process.pid()).orElseThrow(),
                 Instant.parse("2026-12-28T12:00:00Z"),
                 Optional.empty(),
                 100,

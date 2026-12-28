@@ -108,7 +108,7 @@ public class TruceLifecycleParticipant extends AbstractMavenLifecycleParticipant
         PeakHistory history = new PeakHistory(TruceHome.directory());
         Ticket ticket = new Ticket(
                 process.pid(),
-                Ticket.processStart(process),
+                ProcessTable.start(process.pid()).orElseThrow(),
                 Instant.now(),
                 Optional.empty(),
                 config.estimateOf(history.estimate(kind).orElse(config.defaultEstimate())),

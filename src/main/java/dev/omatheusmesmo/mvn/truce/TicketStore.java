@@ -4,6 +4,7 @@ import java.io.IOException;
 import java.nio.channels.FileChannel;
 import java.nio.channels.FileLock;
 import java.nio.file.Files;
+import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
 import java.time.Duration;
@@ -12,15 +13,24 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 
-/** The builds of this user, one file each. A build that was killed leaves a file that nobody counts. */
+/**
+ * The builds of this user, one file each. A build that was killed leaves a file that nobody counts. Neither does a build
+ * count for the ones in another process id namespace, which cannot tell whether it still runs.
+ */
 final class TicketStore {
 
     private static final Duration ABANDONED = Duration.ofDays(1);
 
     private final Path directory;
+    private final String namespace;
 
     TicketStore(Path home) {
+        this(home, ProcessTable.namespace());
+    }
+
+    TicketStore(Path home, String namespace) {
         this.directory = home.resolve("builds");
+        this.namespace = namespace;
     }
 
     /** Runs a decision while no other build can take one. */
@@ -44,21 +54,33 @@ final class TicketStore {
     List<Ticket> alive() throws IOException {
         List<Ticket> tickets = new ArrayList<>();
         for (Path file : PropertyFiles.list(directory)) {
-            Optional<Ticket> ticket = Ticket.from(PropertyFiles.read(file)).filter(Ticket::alive);
-            ticket.ifPresent(tickets::add);
+            alive(file).ifPresent(tickets::add);
         }
         return tickets;
     }
 
-    /** Deletes old files of builds that were killed. */
+    /** Deletes old files of builds that were killed, also the ones of a sandbox that no longer exists. */
     void clean(Instant now) throws IOException {
         for (Path file : PropertyFiles.list(directory)) {
-            Optional<Ticket> ticket = Ticket.from(PropertyFiles.read(file));
-            if (ticket.isPresent()
-                    && !ticket.get().alive()
-                    && ticket.get().queuedAt().plus(ABANDONED).isBefore(now)) {
+            if (lastModified(file).plus(ABANDONED).isBefore(now) && alive(file).isEmpty()) {
                 Files.deleteIfExists(file);
             }
+        }
+    }
+
+    private Optional<Ticket> alive(Path file) {
+        return Optional.of(file)
+                .filter(candidate -> candidate.getFileName().toString().startsWith(namespace + "-"))
+                .flatMap(candidate -> Ticket.from(PropertyFiles.read(candidate)))
+                .filter(Ticket::alive);
+    }
+
+    /** Another build can delete the file at any time. */
+    private static Instant lastModified(Path file) throws IOException {
+        try {
+            return Files.getLastModifiedTime(file).toInstant();
+        } catch (NoSuchFileException e) {
+            return Instant.MAX.minus(ABANDONED);
         }
     }
 
@@ -76,7 +98,7 @@ final class TicketStore {
     }
 
     private Path file(long pid) {
-        return directory.resolve(pid + PropertyFiles.SUFFIX);
+        return directory.resolve(namespace + "-" + pid + PropertyFiles.SUFFIX);
     }
 
     interface Action<T> {

@@ -5,14 +5,15 @@ import java.time.Instant;
 import java.util.Collections;
 import java.util.Comparator;
 import java.util.Optional;
+import java.util.OptionalLong;
 import java.util.Properties;
 import java.util.Set;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
 /**
- * One build known to the other builds of this user. The start time of the process tells a build that is still alive
- * from an unrelated process that got the same id later.
+ * One build known to the other builds of this user. The start of the process tells a build that is still alive from an
+ * unrelated process that got the same id later.
  *
  * @param outputs     the directories of the modules that the build writes to
  * @param longRunning whether this is a development mode, which stays open for hours and mostly waits
@@ -69,10 +70,7 @@ record Ticket(
     }
 
     boolean alive() {
-        return ProcessHandle.of(pid)
-                .filter(ProcessHandle::isAlive)
-                .filter(process -> processStart(process) == processStart)
-                .isPresent();
+        return ProcessTable.start(pid).equals(OptionalLong.of(processStart));
     }
 
     String label() {
@@ -84,10 +82,6 @@ record Ticket(
             label.append(" on ").append(workplace.branch());
         }
         return agent.isEmpty() ? label.toString() : label.append(" (").append(agent).append(')').toString();
-    }
-
-    static long processStart(ProcessHandle process) {
-        return process.info().startInstant().map(Instant::toEpochMilli).orElse(0L);
     }
 
     Properties toProperties() {

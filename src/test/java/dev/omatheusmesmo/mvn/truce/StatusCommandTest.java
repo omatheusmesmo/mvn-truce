@@ -40,7 +40,7 @@ class StatusCommandTest {
         ProcessHandle process = ProcessHandle.current();
         new TicketStore(home).save(new Ticket(
                 process.pid(),
-                Ticket.processStart(process),
+                ProcessTable.start(process.pid()).orElseThrow(),
                 Instant.now(),
                 Optional.of(Instant.now()),
                 2_000,
