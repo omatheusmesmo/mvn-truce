@@ -12,9 +12,12 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledOnOs;
@@ -36,6 +39,11 @@ class TruceIT {
     @BeforeEach
     void createFixture() throws IOException {
         maven = new MavenFixture(directory);
+    }
+
+    @AfterEach
+    void closeFixture() throws Exception {
+        maven.close();
     }
 
     @Test
@@ -64,7 +72,7 @@ class TruceIT {
         MavenFixture.Build build = maven.start(maven.project("sample", ""), Map.of("CI", "true"), List.of());
 
         assertEquals(0, build.exitCode(), build.output());
-        assertFalse(Files.exists(maven.truceHome()));
+        assertFalse(Files.exists(maven.truceHome().resolve("builds")));
     }
 
     @Test
@@ -141,7 +149,7 @@ class TruceIT {
     @Test
     void twoBuildsInOneDirectoryTakeTurns() throws Exception {
         Path project = maven.project("sample", "<echo>holding</echo><sleep seconds='5'/>");
-        List<String> small = List.of("-Dtruce.default-estimate=300M", "-Dtruce.reserve=0", "package");
+        List<String> small = List.of("-Dtruce.default-estimate=300M", "-Dtruce.reserve=0M", "package");
         MavenFixture.Build first = maven.start(project, AGENT, small);
         first.awaitOutput("holding");
 
@@ -155,22 +163,65 @@ class TruceIT {
 
     @Test
     void aBuildThatGrowsTooMuchIsStoppedAlone() throws Exception {
-        String runtime = System.getenv("XDG_RUNTIME_DIR");
-        assumeTrue(runtime != null, "needs the systemd of a user");
-        assumeFalse(new LinuxMemory().limited(), "a limited build keeps the limit it has");
-        String java = Path.of(System.getProperty("java.home"), "bin/java").toString();
-        Path project = maven.project("sample", "<exec executable='" + java + "' failonerror='true'>"
-                + "<arg value='-Xms1g'/><arg value='-Xmx1g'/><arg value='-XX:+AlwaysPreTouch'/>"
-                + "<arg value='-version'/></exec>");
-
         MavenFixture.Build build = maven.start(
-                project,
-                Map.of("CLAUDECODE", "1", "XDG_RUNTIME_DIR", runtime),
-                List.of("-Dtruce.limit=600M", "-Dtruce.default-estimate=300M", "-Dtruce.reserve=0"));
+                hungryProject(),
+                agentWithSystemd(),
+                List.of("-Dtruce.limit=600M", "-Dtruce.default-estimate=300M", "-Dtruce.reserve=0M"));
 
         assertEquals(1, build.exitCode(), build.output());
         assertTrue(build.output().contains("reached its memory limit of 600 MB"), build.output());
-        assertTrue(build.output().contains("state=reached_limit limit_mb=600"), build.output());
+        assertTrue(build.output().contains("state=reached_limit limit_mb=600 scope=build"), build.output());
+    }
+
+    /** Swap is off for the group of this test, or it would hold what the hungry build takes beyond the limit. */
+    @Test
+    void theBuildsTogetherCannotTakeMoreThanTheSharedLimit() throws Exception {
+        Map<String, String> environment = agentWithSystemd();
+        maven.settings("truce.reserve=" + (memory().total() - 900) + "M");
+        MavenFixture.systemd("set-property", "--runtime", maven.slice(), "MemorySwapMax=0");
+
+        MavenFixture.Build build = maven.start(
+                hungryProject(),
+                environment,
+                List.of("-Dtruce.default-estimate=300M", "-Dtruce.reserve=0M", "-Dtruce.report=off"));
+
+        assertEquals(1, build.exitCode(), build.output());
+        assertTrue(build.output().contains("the builds together reached their memory limit of 900 MB"), build.output());
+        assertTrue(build.output().contains("state=reached_limit limit_mb=900 scope=shared"), build.output());
+    }
+
+    @Test
+    void theSharedLimitDoesNotShrinkTheHeapOfTheTests() throws Exception {
+        Map<String, String> environment = agentWithSystemd();
+        Path project = maven.project("sample", "<exec executable='sh'><arg value='check.sh'/></exec>");
+        Files.writeString(project.resolve("check.sh"), "cat /proc/self/cgroup\n" + java()
+                + " -XX:+PrintFlagsFinal -version 2>&1 | grep ' MaxHeapSize '\n");
+
+        MavenFixture.Build build = maven.start(project, environment, List.of("-Dtruce.default-estimate=300M"));
+
+        assertEquals(0, build.exitCode(), build.output());
+        assertTrue(build.output().contains(maven.slice() + "/mvn-truce-" + build.process().pid() + ".scope"), build.output());
+        Matcher heap = Pattern.compile("MaxHeapSize += (\\d+)").matcher(build.output());
+        assertTrue(heap.find(), build.output());
+        assertTrue(Long.parseLong(heap.group(1)) > 300L * 1024 * 1024, build.output());
+    }
+
+    /** Takes 1 GB at once. */
+    private Path hungryProject() throws IOException {
+        return maven.project("sample", "<exec executable='" + java() + "' failonerror='true'>"
+                + "<arg value='-Xms1g'/><arg value='-Xmx1g'/><arg value='-XX:+AlwaysPreTouch'/>"
+                + "<arg value='-version'/></exec>");
+    }
+
+    private static String java() {
+        return Path.of(System.getProperty("java.home"), "bin/java").toString();
+    }
+
+    private static Map<String, String> agentWithSystemd() {
+        String runtime = System.getenv(MavenFixture.SYSTEMD);
+        assumeTrue(runtime != null, "needs the systemd of a user");
+        assumeFalse(new LinuxMemory().limited(), "a limited build keeps the limit it has");
+        return Map.of("CLAUDECODE", "1", MavenFixture.SYSTEMD, runtime);
     }
 
     /** Fits only on a computer that uses no memory at all, so the build has to wait. */

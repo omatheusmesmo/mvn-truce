@@ -52,14 +52,19 @@ final class LinuxMemory {
         return false;
     }
 
-    Optional<String> ownGroupName() {
-        return Optional.ofNullable(ownControlGroup()).map(Path::getFileName).map(Path::toString);
+    /** Empty when the process is gone or the system has no version 2 control groups. */
+    Optional<Path> controlGroup(long pid) {
+        return controlGroupOf(Long.toString(pid));
     }
 
-    /** How many processes the kernel ended because the control group of this process reached its limit. */
-    long killedInOwnGroup() {
-        Path group = ownControlGroup();
-        return group == null ? 0 : Math.max(0, statistic(lines(group.resolve("memory.events")), "oom_kill"));
+    /** How many processes of the control group the kernel ended for lack of memory, whoever had none left. */
+    long killed(Path group) {
+        return Math.max(0, statistic(lines(group.resolve("memory.events")), "oom_kill"));
+    }
+
+    /** How often this control group itself, and not one above or below it, had no memory left. */
+    long outOfMemory(Path group) {
+        return Math.max(0, statistic(lines(group.resolve("memory.events.local")), "oom"));
     }
 
     private boolean inside(Path group) {
@@ -86,11 +91,14 @@ final class LinuxMemory {
     }
 
     private Path ownControlGroup() {
-        return lines(proc.resolve("self/cgroup")).stream()
+        return controlGroupOf("self").orElse(null);
+    }
+
+    private Optional<Path> controlGroupOf(String process) {
+        return lines(proc.resolve(process).resolve("cgroup")).stream()
                 .filter(line -> line.startsWith("0::/"))
                 .map(line -> controlGroups.resolve(line.substring("0::/".length())).normalize())
-                .findFirst()
-                .orElse(null);
+                .findFirst();
     }
 
     private static long statistic(List<String> lines, String name) {

@@ -49,11 +49,20 @@ final class Messages {
                 + ", more than this computer has after the reserve." + facts("state=started_without_room");
     }
 
-    String reachedLimit(long limit, long killed) {
-        return PREFIX + "The kernel ended " + (killed == 1 ? "a process" : killed + " processes")
-                + " of this build, which reached its memory limit of " + Megabytes.format(limit)
-                + ". This is not a test failure. The limit was the memory free for the build when it started;"
-                + " truce.limit sets another one." + facts("state=reached_limit limit_mb=" + limit);
+    /** @param limit megabytes of the limit that was reached */
+    String killed(KillWatch.Kills kills, long limit) {
+        String killed = PREFIX + "The kernel ended " + (kills.count() == 1 ? "a process" : kills.count() + " processes")
+                + " of this build, ";
+        return switch (kills.reason()) {
+            case OWN_LIMIT -> killed + "which reached its memory limit of " + Megabytes.format(limit)
+                    + ", set with truce.limit. This is not a test failure."
+                    + facts("state=reached_limit limit_mb=" + limit + " scope=build");
+            case SHARED_LIMIT -> killed + "because the builds together reached their memory limit of "
+                    + Megabytes.format(limit) + ". This is not a test failure, and another build may have used most of it."
+                    + facts("state=reached_limit limit_mb=" + limit + " scope=shared");
+            case COMPUTER -> killed + "because the computer had no memory left. This is not a test failure."
+                    + facts("state=out_of_memory");
+        };
     }
 
     String finished(MemoryRecorder.Recording recording, Duration waited) {

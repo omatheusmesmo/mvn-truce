@@ -5,8 +5,10 @@ import java.util.OptionalLong;
 
 /**
  * @param reserve         memory to leave for everything else, in megabytes; a tenth of the total when empty
- * @param limit           whether a build gets a memory limit of its own
- * @param limitSize       megabytes for that limit; what was free when the build started when empty
+ * @param limit           whether a build joins the group with the shared memory limit
+ * @param limitSize       megabytes for one more limit, which only this build has
+ * @param sharedReserve   the reserve behind the shared limit, which no single build can change
+ * @param group           name of the group that has the shared limit
  * @param defaultEstimate megabytes to ask for when nothing is known about the build
  */
 record TruceConfig(
@@ -14,6 +16,8 @@ record TruceConfig(
         OptionalLong reserve,
         boolean limit,
         OptionalLong limitSize,
+        OptionalLong sharedReserve,
+        String group,
         long defaultEstimate,
         Duration maxWait,
         TimeoutAction onTimeout,
@@ -27,18 +31,28 @@ record TruceConfig(
                 OptionalLong.empty(),
                 true,
                 OptionalLong.empty(),
+                OptionalLong.empty(),
+                "mvntruce",
                 2048,
                 Duration.ofMinutes(10),
                 TimeoutAction.RUN,
                 ReportMode.AUTO);
     }
 
-    /** Never below the estimate, which a build that starts without room is still expected to use. */
-    long limitOf(long free, long estimate) {
-        return limitSize.orElseGet(() -> Math.max(free, estimate));
+    /** A build with a limit of its own must not wait for memory that it can never use. */
+    long estimateOf(long expected) {
+        return Math.min(expected, limitSize.orElse(expected));
     }
 
     long reserveOf(long total) {
+        return orDefault(reserve, total);
+    }
+
+    long sharedLimitOf(long total) {
+        return total - orDefault(sharedReserve, total);
+    }
+
+    private static long orDefault(OptionalLong reserve, long total) {
         return reserve.orElseGet(() -> Math.max(SMALLEST_DEFAULT_RESERVE, total / 10));
     }
 }

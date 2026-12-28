@@ -10,18 +10,59 @@ import java.util.concurrent.TimeUnit;
 
 /**
  * Projects built by real Maven processes that share one home, like the terminals of one user. The environment starts
- * empty, so the agent or CI that runs these tests is not detected by the builds.
+ * empty, so the agent or CI that runs these tests is not detected by the builds. The builds use a control group of their
+ * own, never the one of the user who runs the tests.
  */
-final class MavenFixture {
+final class MavenFixture implements AutoCloseable {
+
+    static final String SYSTEMD = "XDG_RUNTIME_DIR";
 
     private static final long TIMEOUT_SECONDS = 120;
 
     private final Path directory;
     private final Path home;
+    private final String group;
+    private final List<Process> started = new ArrayList<>();
 
     MavenFixture(Path directory) throws IOException {
         this.directory = directory;
         this.home = Files.createDirectories(directory.resolve("home"));
+        this.group = "mvntruceit" + ProcessHandle.current().pid() + Long.toString(System.nanoTime(), Character.MAX_RADIX);
+        settings();
+    }
+
+    /** What the file of the user contains, always with the control group of these tests. */
+    void settings(String... lines) throws IOException {
+        Files.createDirectories(truceHome());
+        Files.writeString(
+                truceHome().resolve("truce.properties"), "truce.group=" + group + "\n" + String.join("\n", lines));
+    }
+
+    String slice() {
+        return "app-" + group + ".slice";
+    }
+
+    /** Stops what is still running and removes the control group, which exists only after a build with systemd. */
+    @Override
+    public void close() throws IOException, InterruptedException {
+        for (Process process : started) {
+            process.descendants().forEach(ProcessHandle::destroyForcibly);
+            process.destroyForcibly().waitFor();
+        }
+        if (System.getenv(SYSTEMD) != null) {
+            systemd("stop", slice());
+            systemd("revert", slice());
+        }
+    }
+
+    static void systemd(String... arguments) throws IOException, InterruptedException {
+        List<String> command = new ArrayList<>(List.of("systemctl", "--user", "--quiet"));
+        command.addAll(List.of(arguments));
+        new ProcessBuilder(command)
+                .redirectOutput(ProcessBuilder.Redirect.DISCARD)
+                .redirectError(ProcessBuilder.Redirect.DISCARD)
+                .start()
+                .waitFor();
     }
 
     Path truceHome() {
@@ -82,7 +123,9 @@ final class MavenFixture {
         builder.environment().put("JAVA_HOME", System.getProperty("java.home"));
         builder.environment().put("MAVEN_OPTS", "-Xmx256m -Duser.home=" + home);
         builder.environment().putAll(environment);
-        return new Build(builder.start(), log);
+        Process process = builder.start();
+        started.add(process);
+        return new Build(process, log);
     }
 
     static List<String> command() {

@@ -41,11 +41,6 @@ final class PeakHistory {
         return others.stream().mapToLong(Long::longValue).max();
     }
 
-    /** What to expect from a build that was stopped at a limit: more than that, or the next one would stop there too. */
-    static long beyond(long limit) {
-        return limit + limit / 2;
-    }
-
     /** A failed build may have stopped early, so it only counts when it shows that more memory is needed. */
     void record(BuildKind kind, long peak, boolean failed) throws IOException {
         Properties properties = PropertyFiles.read(file(kind));

@@ -2,6 +2,7 @@ package dev.omatheusmesmo.mvn.truce;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.IOException;
 import java.nio.file.Files;
@@ -13,6 +14,8 @@ import java.util.Properties;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 class TruceConfigLoaderTest {
 
@@ -52,10 +55,40 @@ class TruceConfigLoaderTest {
         TruceConfig automatic = load(Map.of("truce.limit", "auto"), Map.of());
         TruceConfig fixed = load(Map.of("truce.limit", "3G"), Map.of());
 
-        assertEquals(5_000, automatic.limitOf(5_000, 2_000));
-        assertEquals(2_000, automatic.limitOf(-300, 2_000));
-        assertEquals(3_072, fixed.limitOf(5_000, 2_000));
+        assertTrue(automatic.limit());
+        assertEquals(OptionalLong.empty(), automatic.limitSize());
+        assertTrue(fixed.limit());
+        assertEquals(OptionalLong.of(3_072), fixed.limitSize());
         assertFalse(load(Map.of("truce.limit", "off"), Map.of()).limit());
+    }
+
+    @Test
+    void aBuildDoesNotAskForMoreThanItsOwnLimit() {
+        assertEquals(3_072, load(Map.of("truce.limit", "3G"), Map.of()).estimateOf(5_000));
+        assertEquals(1_000, load(Map.of("truce.limit", "3G"), Map.of()).estimateOf(1_000));
+        assertEquals(5_000, load(Map.of(), Map.of()).estimateOf(5_000));
+    }
+
+    @Test
+    void oneBuildCannotChangeWhatAllBuildsShare() throws IOException {
+        Files.writeString(directory.resolve("user"), "truce.reserve=2G\ntruce.group=mine1\n");
+        Files.writeString(directory.resolve("project"), "truce.reserve=20G\ntruce.group=project\n");
+
+        TruceConfig config = load(
+                Map.of("truce.reserve", "28G", "truce.group", "line"),
+                Map.of("MVN_TRUCE_RESERVE", "24G", "MVN_TRUCE_GROUP", "environment"));
+
+        assertEquals(28 * 1024, config.reserveOf(32_000));
+        assertEquals(32_000 - 2_048, config.sharedLimitOf(32_000));
+        assertEquals("mine1", config.group());
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"", "a-b", "Upper", "a.slice", "../x", "abcdefghijklmnopqrstuvwxyz01234"})
+    void anInvalidGroupNameIsNotUsed(String name) throws IOException {
+        Files.writeString(directory.resolve("user"), "truce.group=" + name + "\n");
+
+        assertEquals(TruceConfig.defaults().group(), load(Map.of(), Map.of()).group());
     }
 
     private TruceConfig load(Map<String, String> commandLine, Map<String, String> environment) {

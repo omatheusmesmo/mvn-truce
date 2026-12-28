@@ -12,7 +12,10 @@ import java.util.Properties;
 import java.util.function.Function;
 import java.util.stream.Stream;
 
-/** Looks up each setting in the command line, the environment, the project file and the file of the user, in order. */
+/**
+ * Looks up each setting in the command line, the environment, the project file and the file of the user, in order. What
+ * all builds share comes only from the file of the user, so that one build cannot change it for the others.
+ */
 final class TruceConfigLoader {
 
     private final Properties commandLine;
@@ -46,6 +49,10 @@ final class TruceConfigLoader {
                 setting("truce.limit", TruceConfigLoader::size)
                         .map(OptionalLong::of)
                         .orElse(defaults.limitSize()),
+                shared("truce.reserve", TruceConfigLoader::size)
+                        .map(OptionalLong::of)
+                        .orElse(defaults.sharedReserve()),
+                shared("truce.group", TruceConfigLoader::group).orElse(defaults.group()),
                 setting("truce.default-estimate", TruceConfigLoader::size).orElse(defaults.defaultEstimate()),
                 setting("truce.max-wait", TruceConfigLoader::duration).orElse(defaults.maxWait()),
                 setting("truce.on-timeout", value -> constant(TimeoutAction.class, value))
@@ -54,11 +61,20 @@ final class TruceConfigLoader {
     }
 
     private <T> Optional<T> setting(String name, Function<String, Optional<T>> parser) {
-        return Stream.of(
-                        commandLine.getProperty(name),
-                        environment.get(variable(name)),
-                        project.getProperty(name),
-                        user.getProperty(name))
+        return firstValid(
+                parser,
+                commandLine.getProperty(name),
+                environment.get(variable(name)),
+                project.getProperty(name),
+                user.getProperty(name));
+    }
+
+    private <T> Optional<T> shared(String name, Function<String, Optional<T>> parser) {
+        return firstValid(parser, user.getProperty(name));
+    }
+
+    private static <T> Optional<T> firstValid(Function<String, Optional<T>> parser, String... values) {
+        return Stream.of(values)
                 .filter(Objects::nonNull)
                 .map(String::trim)
                 .map(parser)
@@ -68,6 +84,10 @@ final class TruceConfigLoader {
 
     private static String variable(String name) {
         return "MVN_" + name.toUpperCase(Locale.ROOT).replace('.', '_').replace('-', '_');
+    }
+
+    private static Optional<String> group(String value) {
+        return Optional.of(value).filter(name -> name.matches("[a-z0-9]{1,30}"));
     }
 
     private static Optional<Boolean> onOrSize(String value) {
