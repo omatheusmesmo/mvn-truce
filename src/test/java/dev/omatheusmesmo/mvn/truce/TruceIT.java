@@ -57,6 +57,27 @@ class TruceIT {
     }
 
     @Test
+    void aProfileThatAPropertyActivatesMakesAnotherKindOfBuild() throws Exception {
+        Path project = maven.project("sample", "");
+        Files.writeString(project.resolve("pom.xml"), Files.readString(project.resolve("pom.xml")).replace("</project>", """
+                  <profiles>
+                    <profile>
+                      <id>native-image</id>
+                      <activation><property><name>native</name></property></activation>
+                    </profile>
+                  </profiles>
+                </project>
+                """));
+
+        for (List<String> arguments : List.of(List.<String>of(), List.<String>of(), List.of("-Dnative"))) {
+            MavenFixture.Build build = maven.start(project, PERSON, arguments);
+            assertEquals(0, build.exitCode(), build.output());
+        }
+
+        assertEquals(2, PropertyFiles.list(maven.truceHome().resolve("peaks")).size());
+    }
+
+    @Test
     void anAgentLearnsWhereThePeakWas() throws Exception {
         Path project = maven.project("sample", "<sleep seconds='3'/>");
 

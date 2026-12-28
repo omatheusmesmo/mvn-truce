@@ -105,7 +105,8 @@ public class TruceLifecycleParticipant extends AbstractMavenLifecycleParticipant
 
         Optional<String> agent = AgentDetector.detect(environment);
         Messages messages = new Messages(agent.isPresent(), config);
-        BuildKind kind = BuildKind.of(session.getTopLevelProject(), request);
+        List<String> goals = goals(session);
+        BuildKind kind = BuildKind.of(session.getTopLevelProject(), request, goals);
         PeakHistory history = new PeakHistory(TruceHome.directory());
         Ticket ticket = new Ticket(
                 process.pid(),
@@ -116,8 +117,8 @@ public class TruceLifecycleParticipant extends AbstractMavenLifecycleParticipant
                 session.getTopLevelProject().getArtifactId(),
                 agent.orElse(""),
                 Workplace.of(root),
-                Goals.writeOutput(request.getGoals()) ? directories(session.getProjects()) : Set.of(),
-                Goals.longRunning(request.getGoals()));
+                Goals.writeOutput(goals) ? directories(session.getProjects()) : Set.of(),
+                Goals.longRunning(goals));
 
         AdmissionPolicy policy = new AdmissionPolicy(
                 config.reserveOf(before.get().total()), other -> memory.treeUsage(other.pid()));
@@ -170,6 +171,13 @@ public class TruceLifecycleParticipant extends AbstractMavenLifecycleParticipant
         } else {
             System.err.println(message);
         }
+    }
+
+    private static List<String> goals(MavenSession session) {
+        String byDefault = session.getTopLevelProject().getDefaultGoal();
+        return session.getGoals().isEmpty() && byDefault != null
+                ? List.of(byDefault.trim().split("\\s+"))
+                : session.getGoals();
     }
 
     /** Only the modules of this build, so builds of different modules of one project can run together. */

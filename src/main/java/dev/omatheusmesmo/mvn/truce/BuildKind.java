@@ -15,18 +15,25 @@ import org.apache.maven.project.MavenProject;
  */
 record BuildKind(String project, String description, boolean runsTests) {
 
-    static BuildKind of(MavenProject project, MavenExecutionRequest request) {
+    static BuildKind of(MavenProject project, MavenExecutionRequest request, List<String> goals) {
         String tests = tests(request.getUserProperties());
-        String description = "goals=" + request.getGoals()
+        String description = "goals=" + goals
                 + " projects=" + sorted(request.getSelectedProjects())
                 + " also=" + request.getMakeBehavior()
-                + " profiles=" + sorted(request.getActiveProfiles())
+                + " profiles=" + profiles(project, request)
                 + " threads=" + request.getDegreeOfConcurrency()
                 + " tests=" + tests;
         return new BuildKind(
                 project.getGroupId() + ":" + project.getArtifactId(),
                 description,
-                !tests.equals("none") && Goals.runTests(request.getGoals()));
+                !tests.equals("none") && Goals.runTests(goals));
+    }
+
+    /** Also the ones that a property, a file or the JDK activates, in the project or one of its parents. */
+    private static TreeSet<String> profiles(MavenProject project, MavenExecutionRequest request) {
+        TreeSet<String> profiles = sorted(request.getActiveProfiles());
+        project.getInjectedProfileIds().values().forEach(profiles::addAll);
+        return profiles;
     }
 
     private static String tests(Properties properties) {
