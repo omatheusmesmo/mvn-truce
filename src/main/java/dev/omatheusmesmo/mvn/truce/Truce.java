@@ -42,8 +42,9 @@ final class Truce {
     /** Empty when it is off, not possible on this system, or when a build that already has the memory started this one. */
     static Optional<Truce> open(Properties commandLine, Path root, Output output) throws IOException {
         Map<String, String> environment = System.getenv();
-        TruceConfig config = TruceConfigLoader.load(
+        TruceConfigLoader.Settings settings = TruceConfigLoader.load(
                 commandLine, environment, root.resolve(PROJECT_CONFIGURATION), TruceHome.userConfiguration());
+        TruceConfig config = settings.config();
         LinuxMemory memory = new LinuxMemory();
         Optional<MemorySnapshot> before = memory.snapshot();
         TicketStore store = new TicketStore(TruceHome.directory());
@@ -52,6 +53,7 @@ final class Truce {
                 || store.insideAnotherBuild(ProcessHandle.current())) {
             return Optional.empty();
         }
+        settings.warnings().forEach(warning -> output.warn(Messages.PREFIX + warning));
         return Optional.of(
                 new Truce(config, memory, before.get(), store, AgentDetector.detect(environment), output));
     }
@@ -103,8 +105,13 @@ final class Truce {
 
     /** Empty when it is off or when there can be none. */
     Optional<MemoryLimit> limit() throws InterruptedException {
-        MemoryLimit limit =
-                new MemoryLimit(memory, config.group(), config.sharedLimitOf(before.total()), config.limitSize());
+        long shared = config.sharedLimitOf(before.total());
+        if (config.limit() && shared < MemoryLimit.SMALLEST) {
+            output.warn(Messages.PREFIX + "The reserve in " + TruceHome.userConfiguration() + " leaves less than "
+                    + Megabytes.format(MemoryLimit.SMALLEST) + " for all builds, so there is no memory limit.");
+            return Optional.empty();
+        }
+        MemoryLimit limit = new MemoryLimit(memory, config.group(), shared, config.limitSize());
         return config.limit() && limit.prepare() ? Optional.of(limit) : Optional.empty();
     }
 

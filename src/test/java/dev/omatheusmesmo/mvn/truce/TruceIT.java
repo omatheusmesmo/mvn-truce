@@ -81,6 +81,16 @@ class TruceIT {
     }
 
     @Test
+    void saysOnceThatASettingHasNoEffect() throws Exception {
+        MavenFixture.Build build = maven.start(
+                maven.project("sample", ""), PERSON, List.of("-Dtruce.resreve=4G", "-Dtruce.max-wait=soon"));
+
+        assertEquals(0, build.exitCode(), build.output());
+        assertEquals(2, build.output().split("truce.resreve on the command line is not a setting", -1).length, build.output());
+        assertTrue(build.output().contains("truce.max-wait=soon on the command line is not valid."), build.output());
+    }
+
+    @Test
     void anAgentLearnsWhereThePeakWas() throws Exception {
         Path project = maven.project("sample", "<sleep seconds='3'/>");
 

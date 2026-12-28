@@ -18,6 +18,12 @@ import java.util.stream.Collectors;
  */
 final class MemoryLimit {
 
+    /**
+     * Megabytes. A build that compiles one class survives with 128 and not with 80, and below that Maven itself is ended
+     * before it can say why.
+     */
+    static final long SMALLEST = 256;
+
     private static final long BYTES_PER_MEGABYTE = 1024L * 1024;
     private static final long COMMAND_SECONDS = 2;
     private static final int MOVE_ATTEMPTS = 50;
@@ -58,8 +64,7 @@ final class MemoryLimit {
      * would take a process id for the one of an unrelated process outside.
      */
     boolean prepare() throws InterruptedException {
-        return shared > 0
-                && !memory.limited()
+        return !memory.limited()
                 && !ProcessTable.sandboxed()
                 && succeeds(call("SetUnitProperties", "sba(sv)", slice, "true", "1", "MemoryMax", "t", bytes(shared)));
     }

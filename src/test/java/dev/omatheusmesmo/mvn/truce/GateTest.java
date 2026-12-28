@@ -145,7 +145,7 @@ class GateTest {
         properties.setProperty("truce.max-wait", MAX_WAIT.toString());
         properties.setProperty("truce.on-timeout", onTimeout);
         TruceConfig config =
-                TruceConfigLoader.load(properties, Map.of(), home.resolve("none"), home.resolve("none"));
+                TruceConfigLoader.load(properties, Map.of(), home.resolve("none"), home.resolve("none")).config();
         return new Gate(store, new AdmissionPolicy(1_000, ticket -> 0), memory, config, Duration.ofMillis(20));
     }
 

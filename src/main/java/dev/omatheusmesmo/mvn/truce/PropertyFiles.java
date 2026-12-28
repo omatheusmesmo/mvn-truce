@@ -17,14 +17,20 @@ final class PropertyFiles {
     private PropertyFiles() {
     }
 
+    /** Empty when there is no such file or it cannot be read. */
     static Properties read(Path file) {
+        try {
+            return Files.isRegularFile(file) ? load(file) : new Properties();
+        } catch (IOException | IllegalArgumentException e) {
+            return new Properties();
+        }
+    }
+
+    /** @throws IllegalArgumentException when the content is damaged */
+    static Properties load(Path file) throws IOException {
         Properties properties = new Properties();
-        if (Files.isRegularFile(file)) {
-            try (Reader reader = Files.newBufferedReader(file)) {
-                properties.load(reader);
-            } catch (IOException | IllegalArgumentException e) {
-                return new Properties();
-            }
+        try (Reader reader = Files.newBufferedReader(file)) {
+            properties.load(reader);
         }
         return properties;
     }
