@@ -38,7 +38,7 @@ final class Gate {
     Passage enter(Ticket ticket, Consumer<Waiting> onWaiting) throws IOException, InterruptedException {
         boolean started = false;
         try {
-            store.save(ticket);
+            store.exclusively(() -> save(ticket));
             Passage passage = queue(ticket, onWaiting);
             started = passage.result() != Result.REFUSED;
             return passage;
@@ -47,6 +47,11 @@ final class Gate {
                 store.remove(ticket.pid());
             }
         }
+    }
+
+    private Ticket save(Ticket ticket) throws IOException {
+        store.save(ticket);
+        return ticket;
     }
 
     private Passage queue(Ticket ticket, Consumer<Waiting> onWaiting) throws IOException, InterruptedException {

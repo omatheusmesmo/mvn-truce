@@ -1,6 +1,7 @@
 package dev.omatheusmesmo.mvn.truce;
 
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.OptionalLong;
@@ -22,13 +23,13 @@ final class ProcessTable {
      */
     static OptionalLong start(long pid) {
         try {
-            return start(Files.readString(PROC.resolve(pid + "/stat")));
+            return start(Files.readString(PROC.resolve(pid + "/stat"), StandardCharsets.ISO_8859_1));
         } catch (IOException e) {
             return OptionalLong.empty();
         }
     }
 
-    /** The second field is the name of the program, which can contain spaces and parentheses. */
+    /** The second field is the name of the program, which can contain spaces, parentheses and any other byte. */
     static OptionalLong start(String stat) {
         String[] fields = stat.substring(stat.lastIndexOf(')') + 1).trim().split(" ");
         boolean ended = fields.length <= START_TIME || fields[STATE].equals("Z") || fields[STATE].equals("X");

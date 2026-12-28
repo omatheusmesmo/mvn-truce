@@ -34,6 +34,7 @@ class StatusCommandTest {
 
         assertTrue(json.contains("\"builds\":[{\"state\":\"running\",\"project\":\"shop\""), json);
         assertTrue(json.contains("\"branch\":\"fix/\\u0022cart\\u0022\""), json);
+        assertTrue(json.contains("\"directory\":\"/work/a\\u00e7a\\u00ed/shop-fix\""), json);
     }
 
     private void saveOwnTicket() throws IOException {
@@ -46,7 +47,7 @@ class StatusCommandTest {
                 2_000,
                 "shop",
                 "codex",
-                new Workplace("/work/shop-fix", "fix/\"cart\""),
+                new Workplace("/work/a\u00e7a\u00ed/shop-fix", "fix/\"cart\""),
                 Set.of(),
                 false));
     }

@@ -143,7 +143,7 @@ final class Messages {
     }
 
     static String format(Duration duration) {
-        long seconds = duration.toSeconds();
+        long seconds = Math.max(0, duration.toSeconds());
         if (seconds < 60) {
             return seconds + " s";
         }

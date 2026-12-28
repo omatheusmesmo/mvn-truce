@@ -8,6 +8,8 @@ import static org.junit.jupiter.api.Assumptions.assumeFalse;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 import java.io.IOException;
+import java.nio.charset.Charset;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
@@ -151,6 +153,21 @@ class TruceIT {
         } finally {
             home.toFile().setWritable(true);
         }
+    }
+
+    /** The environment of the tests has no locale, so Java cannot express a path with accents there. */
+    @Test
+    void aBuildWithoutALocaleRunsBesideADirectoryWithAccents() throws Exception {
+        assumeTrue(Charset.defaultCharset().equals(StandardCharsets.UTF_8), "the test has to create the directory");
+        Path accents = Files.createDirectories(directory.resolve("a\u00e7a\u00ed"));
+        MavenFixture.Build first = maven.run(
+                accents, Map.of("LC_ALL", "C.UTF-8"), List.of("sh", "-c", "echo holding; sleep 60"));
+        first.awaitOutput("holding");
+
+        MavenFixture.Build second = maven.start(maven.project("sample", ""), AGENT, noRoom("-Dtruce.max-wait=PT1S", "-Dtruce.on-timeout=fail"));
+
+        assertNotEquals(0, second.exitCode(), second.output());
+        assertTrue(second.output().contains("running now: sh in a"), second.output());
     }
 
     @Test

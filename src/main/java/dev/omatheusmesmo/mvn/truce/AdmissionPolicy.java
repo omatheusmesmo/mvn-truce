@@ -46,7 +46,7 @@ final class AdmissionPolicy {
         long left = free;
         for (Ticket ahead : queueBefore(mine, others)) {
             boolean keepsItsPlace =
-                    !noneWillEnd && ahead.queuedAt().plus(PASSING_LIMIT).isBefore(now);
+                    !noneWillEnd && Duration.between(ahead.queuedAt(), now).compareTo(PASSING_LIMIT) > 0;
             if (keepsItsPlace || ahead.estimate() <= left) {
                 left -= ahead.estimate();
             }

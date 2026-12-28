@@ -107,7 +107,7 @@ record Ticket(
                     Long.parseLong(properties.getProperty("process-start")),
                     Instant.parse(properties.getProperty("queued-at", "")),
                     Optional.ofNullable(properties.getProperty("started-at")).map(Instant::parse),
-                    Long.parseLong(properties.getProperty("estimate-mb")),
+                    Math.max(0, Long.parseLong(properties.getProperty("estimate-mb"))),
                     properties.getProperty("project", "unknown"),
                     properties.getProperty("agent", ""),
                     new Workplace(properties.getProperty("directory", ""), properties.getProperty("branch", "")),

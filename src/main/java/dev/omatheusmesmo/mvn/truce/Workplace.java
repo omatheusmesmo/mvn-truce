@@ -20,8 +20,8 @@ record Workplace(String directory, String branch) {
         }
     }
 
+    /** The directory can come from a build with another locale, whose paths this process could not even express. */
     String name() {
-        Path name = directory.isEmpty() ? null : Path.of(directory).getFileName();
-        return name == null ? "" : name.toString();
+        return directory.substring(directory.lastIndexOf('/') + 1);
     }
 }

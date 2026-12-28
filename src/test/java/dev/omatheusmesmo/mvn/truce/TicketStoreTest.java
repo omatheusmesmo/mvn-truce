@@ -2,6 +2,7 @@ package dev.omatheusmesmo.mvn.truce;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.IOException;
@@ -61,20 +62,61 @@ class TicketStoreTest {
     }
 
     @Test
-    void deletesTheFilesOfKilledBuildsAfterADay() throws Exception {
+    void deletesTheFileOfAKilledBuildAtOnce() throws Exception {
         Process process = new ProcessBuilder("sleep", "60").start();
         Ticket ticket = ticketOf(process.toHandle());
         store.save(ticket);
-        Instant saved = Instant.now();
-        store.clean(saved.plus(Duration.ofDays(2)));
+        store.clean(Instant.now().plus(Duration.ofDays(2)));
         assertEquals(List.of(ticket), store.alive());
 
         process.destroyForcibly().waitFor();
 
-        store.clean(saved.plus(Duration.ofHours(1)));
-        assertEquals(1, PropertyFiles.list(home.resolve("builds")).size());
-        store.clean(saved.plus(Duration.ofDays(2)));
+        store.clean(Instant.now());
         assertEquals(List.of(), PropertyFiles.list(home.resolve("builds")));
+    }
+
+    @Test
+    void keepsTheFileOfASandboxForADay() throws IOException {
+        Ticket ticket = ticketOf(ProcessHandle.current());
+        new TicketStore(home, "1").save(ticket);
+
+        store.clean(Instant.now().plus(Duration.ofHours(1)));
+        assertEquals(1, PropertyFiles.list(home.resolve("builds")).size());
+
+        store.clean(Instant.now().plus(Duration.ofDays(2)));
+        assertEquals(List.of(), PropertyFiles.list(home.resolve("builds")));
+    }
+
+    @Test
+    void doesNotWaitForeverForALockThatAnotherProcessHolds() throws Exception {
+        TicketStore impatient = new TicketStore(home, "1", Duration.ofMillis(200));
+
+        assertThrows(IOException.class, () -> store.exclusively(() -> hold(impatient)));
+
+        assertEquals("free again", impatient.exclusively(() -> "free again"));
+    }
+
+    private static String hold(TicketStore second) throws IOException {
+        try {
+            return second.exclusively(() -> "both have the lock");
+        } catch (InterruptedException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
+    @Test
+    void anOddFileDoesNotStopTheOthers() throws IOException {
+        Ticket ticket = ticketOf(ProcessHandle.current());
+        store.save(ticket);
+        Path builds = home.resolve("builds");
+        String prefix = ProcessTable.namespace() + "-";
+        Files.write(builds.resolve(prefix + "1.properties"), new byte[] {'p', 'i', 'd', '=', (byte) 0xe7, 0});
+        Files.writeString(builds.resolve(prefix + "2.properties"), "pid=\\u00zz");
+        Files.createDirectories(builds.resolve(prefix + "3.properties/full"));
+
+        assertEquals(List.of(ticket), store.alive());
+        store.clean(Instant.now().plus(Duration.ofDays(2)));
+        assertEquals(List.of(ticket), store.alive());
     }
 
     @Test

@@ -2,6 +2,7 @@ package dev.omatheusmesmo.mvn.truce;
 
 import java.io.IOException;
 import java.nio.file.Files;
+import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
 import java.util.Optional;
 
@@ -42,7 +43,11 @@ record GitRepository(Path top, Path data) {
     /** In a worktree {@code .git} is a file with the place of the real directory. */
     private static Path data(Path top, Path git) {
         String link = Files.isDirectory(git) ? "" : read(git);
-        return link.startsWith(LINK) ? Workplace.realPath(top.resolve(link.substring(LINK.length()))) : git;
+        try {
+            return link.startsWith(LINK) ? Workplace.realPath(top.resolve(link.substring(LINK.length()))) : git;
+        } catch (InvalidPathException e) {
+            return git;
+        }
     }
 
     private static String read(Path file) {
