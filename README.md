@@ -18,7 +18,7 @@ Other programs count too, because the decision uses the memory of the whole comp
 
 - Small builds can pass a large one that does not fit yet, for two minutes at most while other builds run.
 - Builds started by a person go before the ones of agents.
-- After ten minutes a build starts even without room, but only when no other one started within the last minute. The one that came first goes first, so a queue of such builds starts about one per minute.
+- After ten minutes a build starts even without room, the one that came first before the others. The next one follows a minute later, or as soon as the previous one ends.
 - Two builds do not write to the same directory at the same time. What counts are the modules that each one builds: a build of one module and one of the whole project take turns, and builds of different modules (`-pl`) run together. This wait has no time limit, because the second build would break the first.
 - Worktrees are separate directories, so their builds run together, and they share what was learned about the project.
 - A development mode, such as `quarkus:dev`, stays open for hours. It does not hold its directory, keeps memory free for itself only during its first minute, and no build waits for it to end. When it starts with a phase, as in `clean quarkus:dev`, it waits for its directory first.
@@ -53,13 +53,14 @@ java -jar mvn-truce.jar run -- npx playwright test --workers=4
 
 - The command keeps its directory, its arguments, the terminal and its exit code. A command that a signal ended gives 128 and the number of the signal.
 - With `truce.on-timeout=fail`, a command that was not started gives exit code 75.
-- When this process is stopped with Ctrl-C or SIGTERM, it stops the command and what the command started.
+- When this process is stopped with Ctrl-C or SIGTERM, it stops the command and what the command started, and passes on the exit code of the command. When it is killed with SIGKILL, the command goes on and keeps its place in the queue.
 - Messages go to the error stream.
+- Arguments with accents need a locale such as `C.UTF-8`. Without one, Java replaces those characters, and a message says so.
 - The peak is remembered for the same command line in the same directory of a repository, also across worktrees. Arguments can contain secrets, so only their SHA-256 hash is stored, and the queue shows only the name of the program.
-- Commands do not take turns for a directory.
+- Commands other than Maven do not take turns for a directory.
 - Settings come from the environment, from `.mvn/truce.properties` and from the file of the user.
 
-A `mvn` started by such a command does not wait again.
+A `mvn` started by such a command does not wait for memory again. It does wait for its directory, and holds it, unless the build that started it already holds directories.
 
 ## Coding agents
 
@@ -68,7 +69,13 @@ An agent sees a silent terminal and may decide that the build is stuck, stop it,
 While waiting, even with `--quiet`, and again every minute:
 
 ```
-[mvn-truce] Queued and not started yet: it needs 3.4 GB and 1.2 GB is free, running now: shop in shop-fix on fix/cart (codex). It starts on its own when there is room. After 10 min it starts even without room, one build per minute. state=queued reason=memory need_mb=3482 free_mb=1229 waited_s=0
+[mvn-truce] Queued and not started yet: it needs 3.4 GB and 1.2 GB is free besides the 3.1 GB kept in reserve, running now: shop in shop-fix on fix/cart (codex). It starts on its own when there is room. After 10 min it starts even without room, one build per minute. state=queued reason=memory need_mb=3482 free_mb=1229 reserve_mb=3144 waited_s=0
+```
+
+When it starts:
+
+```
+[mvn-truce] Started after waiting 48 s. state=running waited_s=48
 ```
 
 The reason is `memory`, `directory` or `turn`. Only agents get the `key=value` part. An agent that is not in the list gets the same queue and the same limit, and the text without that part.
@@ -96,7 +103,13 @@ Other heavy commands can use the same queue: `java -jar mvn-truce.jar run -- npx
 
 It needs Java 17 or later and Linux. On other systems it does nothing. The memory limit also needs systemd 253 or later and version 2 control groups.
 
-Build it with `mvn install`, then add it to `~/.m2/extensions.xml` for all projects (Maven 3.10 or later), or to `.mvn/extensions.xml` of one project (also Maven 3.9):
+Build it and put it in the local repository, which takes a few seconds without the tests:
+
+```shell
+mvn install -DskipTests
+```
+
+Then add it to `~/.m2/extensions.xml` for all projects (Maven 3.10 or later), or to `.mvn/extensions.xml` of one project (also Maven 3.9):
 
 ```xml
 <extensions>
@@ -108,18 +121,44 @@ Build it with `mvn install`, then add it to `~/.m2/extensions.xml` for all proje
 </extensions>
 ```
 
+A person sees nothing from a build that did not have to wait, so silence is normal. To check that it works, run this in any project:
+
+```shell
+mvn validate -Dtruce.report=on
+```
+
+It ends with a line such as `[mvn-truce] Peak memory 180 MB.` The jar in `~/.m2/repository/dev/omatheusmesmo/mvn-truce/0.1.0-SNAPSHOT` shows the queue and the shared limit, which appears after the first build:
+
+```shell
+java -jar mvn-truce-0.1.0-SNAPSHOT.jar
+```
+
+### Uninstall
+
+Remove the `<extension>` from `extensions.xml`. That is enough to turn it off. The rest it left on the computer goes with:
+
+```shell
+systemctl --user stop app-mvntruce.slice
+systemctl --user revert app-mvntruce.slice
+rm -r ~/.m2/mvn-truce ~/.m2/repository/dev/omatheusmesmo/mvn-truce
+```
+
+The first line also ends builds that still run in the group.
+
 ## Settings
 
-The first place that has a valid value wins: the command line (`-Dtruce.reserve=4G`), the environment (`MVN_TRUCE_RESERVE=4G`), `.mvn/truce.properties` of the project, `~/.m2/mvn-truce/truce.properties`.
+The first place that has a valid value wins: the command line (`-Dtruce.reserve=4G`), the environment (`MVN_TRUCE_RESERVE=4G`), `.mvn/truce.properties` of the project, `~/.m2/mvn-truce/truce.properties`. A wrong value or an unknown name prints one line that says what is used instead.
+
+Sizes are written as `4G`, `4GB` or `800M`, and times as `90s`, `10m`, `1h` or `PT10M`.
 
 | Setting | Default | |
 | --- | --- | --- |
-| `truce.mode` | `auto` | `on`, `off`, or `auto`: on unless the `CI` variable is set |
-| `truce.reserve` | a tenth of the memory, at least 1 GB | Memory to leave for everything else, such as `4G` or `800M` |
-| `truce.limit` | `auto` | `auto` is the shared limit, `off` is no limit at all, and a size such as `6G` adds a limit for this build alone |
+| `truce.mode` | `auto` | `on`, `off`, or `auto`: on unless the `CI` variable is set to something other than `false` |
+| `truce.reserve` | a tenth of the memory, at least 1 GB | Memory to leave for everything else, or `0` |
+| `truce.limit` | `auto` | `auto` is the shared limit, `off` is no limit at all, and a size such as `6G` adds a limit for this build alone, from `256M` up |
 | `truce.group` | `mvntruce` | Name of the group with the shared limit, up to 30 lower case letters and digits. Only from the file of the user |
 | `truce.default-estimate` | `2G` | What to ask for when nothing is known about the project |
-| `truce.max-wait` | `PT10M` | How long to wait for memory. Builds that start without room do so one per minute, so with several of them it takes longer |
+| `truce.max-wait` | `10m` | How long to wait for memory. Builds that start without room do so one after the other, so with several of them it takes longer |
 | `truce.on-timeout` | `run` | `run` starts the build anyway, unless another one writes to its directory. `fail` ends it before any goal, in both cases |
 | `truce.report` | `auto` | `auto` prints the peak for agents and for builds that waited, `on` always and with the largest steps, `off` never |
 
@@ -133,6 +172,8 @@ The first place that has a valid value wins: the command line (`-Dtruce.reserve=
 - A waiting build keeps its own Maven process in memory.
 - Memory shared by several processes counts once for each, and a peak shorter than a second can be missed.
 - Builds in a sandbox or container with process ids of its own cannot see the builds outside, even when they share the home directory, and get no memory limit. Such a build says so in one line.
+- A Maven build started by another Maven build that writes output is not in the queue, so its directory is not protected.
+- A build that cannot get the lock of the queue for ten seconds goes on without the queue, and says so.
 - A build whose home cannot be written runs as if `mvn-truce` were not there, and also says so.
 - A command that stays open, such as `npm run dev`, counts as a build that will end. Run it without `mvn-truce`.
 - When a command is the only process in its group and the kernel ends it, the reason is gone with the group. The message then names both possible reasons.
