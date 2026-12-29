@@ -137,6 +137,18 @@ class TruceIT {
     }
 
     @Test
+    void aFilterOnTheOutputDoesNotHideTheQueue() throws Exception {
+        MavenFixture.Build build = maven.startWithErrorsApart(
+                maven.project("sample", ""), AGENT, noRoom("-Dtruce.max-wait=PT1S"));
+
+        assertEquals(0, build.exitCode(), build.output());
+        assertTrue(build.errors().contains("state=queued"), build.errors());
+        assertTrue(build.errors().contains("state=started_without_room"), build.errors());
+        assertFalse(build.output().contains("state="), build.output());
+        assertTrue(build.output().contains("Peak memory "), build.output());
+    }
+
+    @Test
     void aGoalThatOnlyShowsSomethingDoesNotWait() throws Exception {
         MavenFixture.Build build = maven.evaluateVersion(maven.project("sample", ""), AGENT, noRoom());
 

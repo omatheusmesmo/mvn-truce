@@ -182,6 +182,11 @@ final class RunCommand {
     private static final class ErrorStream implements Truce.Output {
 
         @Override
+        public void queue(String message) {
+            System.err.println(message);
+        }
+
+        @Override
         public void warn(String message) {
             System.err.println(message);
         }

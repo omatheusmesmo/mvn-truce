@@ -70,7 +70,7 @@ A `mvn` started by such a command does not wait for memory again. It does wait f
 
 An agent sees a silent terminal and may decide that the build is stuck, stop it, and start another one. `mvn-truce` detects Claude Code, Codex, Copilot CLI, Cursor, Gemini CLI, Kilo and OpenCode from their environment variables, and tells them what they cannot see.
 
-While waiting, even with `--quiet`, and again every minute:
+While waiting, and again every minute. This goes to the error stream, so neither `--quiet` nor `mvn verify | tail` hides it:
 
 ```
 [mvn-truce] Queued and not started yet: it needs 3.4 GB and 1.2 GB is free besides the 3.1 GB kept in reserve, running now: shop in shop-fix on fix/cart (codex). It starts on its own when there is room. After 10 min it starts even without room, one build per minute. state=queued reason=memory need_mb=3482 free_mb=1229 reserve_mb=3144 waited_s=0
@@ -98,7 +98,9 @@ The messages state facts and give no orders. To tell agents about it before thei
 Maven builds on this computer go through mvn-truce, which queues them when memory is short.
 There is no need for a lock file or for checking free memory before a build.
 A build that prints "[mvn-truce] Queued" has not started yet and starts on its own.
+That message is on the error stream. `mvn verify | tail` shows it, and `mvn verify 2>&1 | tail` hides it until the end.
 A tool with a time limit needs to run it in the background.
+A build that was stopped while it waited keeps its place for five minutes when the same command is started again.
 Other heavy commands can use the same queue: `java -jar mvn-truce.jar run -- npx playwright test`.
 `java -jar mvn-truce.jar --json` shows the queue without starting a build.
 ```

@@ -115,12 +115,12 @@ final class Truce {
 
             @Override
             public void waits(Gate.Waiting waiting) {
-                output.warn(messages.waiting(waiting));
+                output.queue(messages.waiting(waiting));
             }
 
             @Override
             public void returned(Duration waitedBefore) {
-                output.warn(messages.returned(waitedBefore));
+                output.queue(messages.returned(waitedBefore));
             }
         });
 
@@ -128,13 +128,13 @@ final class Truce {
             throw new NotStartedException(messages.timedOut(passage));
         }
         if (passage.result() == Gate.Result.UNDECIDED) {
-            output.warn(messages.withoutQueue(passage));
+            output.queue(messages.withoutQueue(passage));
         } else if (passage.result() == Gate.Result.FORCED) {
-            output.warn(messages.timedOut(passage));
+            output.queue(messages.timedOut(passage));
         } else if (passage.decision().outcome() == Decision.Outcome.START_TOO_LARGE) {
-            output.warn(messages.tooLarge(ticket));
+            output.queue(messages.tooLarge(ticket));
         } else if (passage.announced()) {
-            output.warn(messages.started(passage));
+            output.queue(messages.started(passage));
         }
         if (!inside && ProcessTable.sandboxed() && config.report() != ReportMode.OFF) {
             output.warn(messages.sandboxed());
@@ -167,6 +167,9 @@ final class Truce {
     }
 
     interface Output {
+
+        /** What happens to the build in the queue. Somebody has to see it at once, also when the output is filtered. */
+        void queue(String message);
 
         void warn(String message);
 

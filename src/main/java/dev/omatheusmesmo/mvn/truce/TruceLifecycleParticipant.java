@@ -141,6 +141,12 @@ public class TruceLifecycleParticipant extends AbstractMavenLifecycleParticipant
         /** Maven 4 replaces {@link System#err} with its own output, which scripts read as the result of a quiet build. */
         private static final PrintStream ERRORS = new PrintStream(new FileOutputStream(FileDescriptor.err), true);
 
+        /** Never in the log, since {@code mvn verify | tail} shows nothing of it before the build is done. */
+        @Override
+        public void queue(String message) {
+            ERRORS.println(message);
+        }
+
         /** Uses the error stream when {@code --quiet} hides warnings, because a silent wait looks like a stuck build. */
         @Override
         public void warn(String message) {

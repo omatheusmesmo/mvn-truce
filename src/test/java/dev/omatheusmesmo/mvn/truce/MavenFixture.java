@@ -177,6 +177,15 @@ final class MavenFixture implements AutoCloseable {
         return launch(project, environment, command);
     }
 
+    /** The same with the error stream apart, as {@code mvn compile | tail} sees it. */
+    Build startWithErrorsApart(Path project, Map<String, String> environment, List<String> arguments)
+            throws IOException {
+        List<String> command = new ArrayList<>(command());
+        command.addAll(arguments);
+        command.add("compile");
+        return launch(project, environment, command, Files.createTempFile(directory, "errors", ".log"));
+    }
+
     /**
      * What a script gets from {@code VERSION=$(mvn -q help:evaluate ...)}, with the messages apart.
      *
