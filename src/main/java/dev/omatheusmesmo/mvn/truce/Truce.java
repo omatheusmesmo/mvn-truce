@@ -85,9 +85,12 @@ final class Truce {
     /** Returns when the build may start. The build in the queue is this process, with everything it starts. */
     AdmittedBuild enter(Work work) throws IOException, InterruptedException, NotStartedException {
         long pid = ProcessHandle.current().pid();
-        PeakHistory history = new PeakHistory(TruceHome.directory());
+        long reserve = config.reserveOf(before.total());
+        PeakHistory history = new PeakHistory(TruceHome.directory(), (before.total() - reserve) / 2);
+        long estimate = inside ? 0 : history.estimate(work.kind()).orElse(config.defaultEstimate());
         if (!inside) {
             warnings.forEach(warning -> output.warn(Messages.PREFIX + warning));
+            history.begin(work.kind(), Instant.now());
         }
         Ticket ticket = new Ticket(
                 pid,
@@ -97,16 +100,17 @@ final class Truce {
                 Duration.ZERO,
                 Optional.empty(),
                 Optional.empty(),
-                inside ? 0 : history.estimate(work.kind()).orElse(config.defaultEstimate()),
+                estimate,
                 work.name(),
                 agent,
                 work.workplace(),
                 work.outputs(),
                 work.kind().longRunning(),
-                inside);
+                inside,
+                Ticket.Seen.NOTHING);
         Gate gate = new Gate(
                 store,
-                new AdmissionPolicy(config.reserveOf(before.total())),
+                new AdmissionPolicy(reserve),
                 () -> memory.snapshot().orElse(before),
                 memory::treeUsage,
                 config,
@@ -121,6 +125,15 @@ final class Truce {
             @Override
             public void returned(Duration waitedBefore) {
                 output.queue(messages.returned(waitedBefore));
+            }
+
+            @Override
+            public void found(Ticket killed) {
+                try {
+                    history.learnFrom(killed, memory.killed());
+                } catch (IOException e) {
+                    return;
+                }
             }
         });
 
@@ -143,7 +156,16 @@ final class Truce {
                 () -> memory.treeUsage(pid),
                 () -> memory.snapshot().map(MemorySnapshot::available).orElse(Long.MAX_VALUE));
         return new AdmittedBuild(
-                passage.ticket(), work.kind(), passage.waited(), store, history, recorder, messages, config.report(), output);
+                passage.ticket(),
+                work.kind(),
+                passage.waited(),
+                store,
+                history,
+                recorder,
+                messages,
+                config.report(),
+                output,
+                memory.killed());
     }
 
     /** Empty when there can be none. */

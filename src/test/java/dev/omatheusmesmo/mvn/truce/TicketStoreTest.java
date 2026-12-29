@@ -58,7 +58,7 @@ class TicketStoreTest {
     void anotherProcessWithTheSameIdDoesNotCount() throws IOException {
         Ticket own = ticketOf(ProcessHandle.current());
         store.save(new Ticket(
-                own.pid(), own.processStart() - 1, "kind", own.queuedAt(), Duration.ZERO, Optional.empty(), Optional.empty(), 1, "old", "", own.workplace(), Set.of(), false, false));
+                own.pid(), own.processStart() - 1, "kind", own.queuedAt(), Duration.ZERO, Optional.empty(), Optional.empty(), 1, "old", "", own.workplace(), Set.of(), false, false, Ticket.Seen.NOTHING));
 
         assertEquals(List.of(), store.alive());
     }
@@ -99,6 +99,7 @@ class TicketStoreTest {
         Ticket ticket = store.alive().get(0);
 
         assertTrue(ticketOf(own).hasToWaitFor(ticket));
+        assertEquals(Ticket.Seen.NOTHING, ticket.seen());
     }
 
     @Test
@@ -108,6 +109,19 @@ class TicketStoreTest {
         change("invented-later", "yes");
 
         assertEquals(List.of(ticket), store.alive());
+    }
+
+    @Test
+    void cleaningTellsWhichBuildsWereKilled() throws Exception {
+        Process process = new ProcessBuilder("sleep", "60").start();
+        Ticket running = ticketOf(process.toHandle()).started(Instant.now()).with(new Ticket.Seen(700, 3));
+        store.save(running);
+        assertEquals(List.of(), store.clean(Instant.now()));
+
+        process.destroyForcibly().waitFor();
+
+        assertEquals(List.of(running), store.clean(Instant.now()));
+        assertEquals(List.of(), store.clean(Instant.now()));
     }
 
     @Test
@@ -296,7 +310,8 @@ class TicketStoreTest {
                 command.workplace(),
                 command.outputs(),
                 false,
-                true);
+                true,
+                Ticket.Seen.NOTHING);
     }
 
     private static Ticket ticketOf(ProcessHandle process) {
@@ -314,6 +329,7 @@ class TicketStoreTest {
                 new Workplace("/work/sample", "main"),
                 Set.of("/work/sample"),
                 false,
-                false);
+                false,
+                Ticket.Seen.NOTHING);
     }
 }

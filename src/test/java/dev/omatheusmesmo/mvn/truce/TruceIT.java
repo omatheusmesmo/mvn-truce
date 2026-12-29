@@ -15,6 +15,7 @@ import java.nio.file.Path;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.concurrent.Callable;
 import java.util.concurrent.TimeUnit;
 import java.util.regex.Matcher;
@@ -434,6 +435,29 @@ class TruceIT {
         }
     }
 
+    /** The one that finds the ticket takes over what the killed build used until then. */
+    @Test
+    void aBuildThatWasKilledStillTeachesWhatItUsed() throws Exception {
+        MavenFixture.Build first =
+                maven.start(maven.project("first", "<sleep seconds='90'/>"), PERSON, List.of());
+        await(() -> new TicketStore(maven.truceHome()).alive().stream().anyMatch(ticket -> ticket.seen().peak() > 0));
+        assertEquals(List.of(), learned("raised-mb"));
+
+        first.process().destroyForcibly().waitFor();
+        MavenFixture.Build second = maven.start(maven.project("second", ""), PERSON, List.of());
+
+        assertEquals(0, second.exitCode(), second.output());
+        assertEquals(1, learned("raised-mb").size());
+        assertEquals(1, learned("peaks-mb").size(), "only the second build has a peak that is complete");
+    }
+
+    private List<String> learned(String property) throws IOException {
+        return PropertyFiles.list(maven.truceHome().resolve("peaks")).stream()
+                .map(file -> PropertyFiles.read(file).getProperty(property))
+                .filter(Objects::nonNull)
+                .toList();
+    }
+
     @Test
     void aStoppedCommandLeavesNothingBehind() throws Exception {
         Files.writeString(directory.resolve("stay.sh"), "sleep 300 &\necho child $!\nwait\n");
@@ -603,6 +627,7 @@ class TruceIT {
         assertEquals(1, build.exitCode(), build.output());
         assertTrue(build.output().contains("the builds together reached their memory limit of 900 MB"), build.output());
         assertTrue(build.output().contains("state=reached_limit limit_mb=900 scope=shared"), build.output());
+        assertTrue(Long.parseLong(learned("raised-mb").get(0)) >= 450, "half as much again as the 300 MB it asked for");
     }
 
     @Test

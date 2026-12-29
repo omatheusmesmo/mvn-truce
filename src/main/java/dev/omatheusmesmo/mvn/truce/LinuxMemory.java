@@ -96,6 +96,11 @@ final class LinuxMemory {
         return Math.max(0, statistic(lines(group.resolve("memory.events")), "oom_kill"));
     }
 
+    /** How many processes the kernel ended for lack of memory since the computer started, in all groups and outside. */
+    long killed() {
+        return Math.max(0, statistic(lines(proc.resolve("vmstat")), "oom_kill"));
+    }
+
     /** How often this control group itself, and not one above or below it, had no memory left. */
     long outOfMemory(Path group) {
         return Math.max(0, statistic(lines(group.resolve("memory.events.local")), "oom"));

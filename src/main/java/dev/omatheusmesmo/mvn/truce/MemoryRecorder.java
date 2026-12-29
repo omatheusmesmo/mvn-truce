@@ -8,13 +8,17 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
+import java.util.function.LongConsumer;
 import java.util.function.LongSupplier;
+import java.util.regex.Pattern;
 
 /**
  * Samples the memory of the build and remembers which steps were running at each peak. With parallel modules the
  * memory cannot be split between the steps, so all of them get the total.
  */
 final class MemoryRecorder implements AutoCloseable {
+
+    private static final String TOGETHER = " + ";
 
     private final LongSupplier usage;
     private final LongSupplier available;
@@ -35,8 +39,9 @@ final class MemoryRecorder implements AutoCloseable {
         this.available = available;
     }
 
-    void start(long periodMillis) {
-        sampler.scheduleWithFixedDelay(this::sample, 0, periodMillis, TimeUnit.MILLISECONDS);
+    /** @param peak gets the highest value so far after each sample */
+    void start(long periodMillis, LongConsumer peak) {
+        sampler.scheduleWithFixedDelay(() -> peak.accept(sample()), 0, periodMillis, TimeUnit.MILLISECONDS);
     }
 
     void stepStarted(String step) {
@@ -47,7 +52,8 @@ final class MemoryRecorder implements AutoCloseable {
         activeSteps.remove(step);
     }
 
-    synchronized void sample() {
+    /** Returns the highest value so far. */
+    synchronized long sample() {
         List<String> steps = activeSteps.stream().sorted().toList();
         long used = usage.getAsLong();
         lowestAvailable = Math.min(lowestAvailable, available.getAsLong());
@@ -55,8 +61,9 @@ final class MemoryRecorder implements AutoCloseable {
         peak = Math.max(peak, used);
         if (!steps.isEmpty() && used > highestDuringSteps) {
             highestDuringSteps = used;
-            highestSteps = String.join(" + ", steps);
+            highestSteps = String.join(TOGETHER, steps);
         }
+        return peak;
     }
 
     synchronized Recording recording() {
@@ -77,5 +84,11 @@ final class MemoryRecorder implements AutoCloseable {
 
     /** @param highestSteps the steps running at the highest sample taken during any step */
     record Recording(long peak, String highestSteps, long lowestAvailable, List<StepPeak> steps) {
+
+        /** Whether one of these steps ran, which are {@link #highestSteps} of another build. */
+        boolean reached(String others) {
+            List<String> wanted = List.of(others.split(Pattern.quote(TOGETHER)));
+            return steps.stream().map(StepPeak::step).anyMatch(wanted::contains);
+        }
     }
 }

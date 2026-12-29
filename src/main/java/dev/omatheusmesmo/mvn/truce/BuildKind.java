@@ -17,10 +17,11 @@ import org.apache.maven.project.MavenProject;
  * What makes two builds need a similar amount of memory. It has no path, so all worktrees of a project share what was
  * learned.
  *
+ * @param modules     how many the whole project has, also when the build is only about some of them
  * @param runsTests   whether the build starts test JVMs, which usually need most of the memory
  * @param longRunning whether this is a development mode, whose memory grows for hours and tells nothing about a build
  */
-record BuildKind(String project, String description, boolean runsTests, boolean longRunning) {
+record BuildKind(String project, int modules, String description, boolean runsTests, boolean longRunning) {
 
     private static final int LISTED_MODULES = 10;
 
@@ -55,6 +56,7 @@ record BuildKind(String project, String description, boolean runsTests, boolean 
         MavenProject root = root(session);
         return new BuildKind(
                 root.getGroupId() + ":" + root.getArtifactId(),
+                allProjects(session).size(),
                 description,
                 !tests.equals(MemoryProperties.NO_TESTS) && Goals.runTests(goals),
                 Goals.longRunning(goals));

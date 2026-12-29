@@ -161,7 +161,8 @@ final class RunCommand {
                     exitCode != 0,
                     recording -> Optional.of(recording.lowestAvailable())
                             .filter(lowest -> exitCode == KILLED)
-                            .map(Messages::killedForUnknownReason));
+                            .map(Messages::killedForUnknownReason)
+                            .map(text -> new FailureAdvice.Advice(text, true)));
         } catch (IOException | RuntimeException e) {
             ERRORS.warn(Messages.PREFIX + "There is no report after a problem: " + e);
         }
@@ -193,6 +194,7 @@ final class RunCommand {
         String relative = git.map(GitRepository::top).orElse(root).relativize(directory).toString();
         BuildKind kind = new BuildKind(
                 place + ":" + name(command),
+                1,
                 "directory=" + relative + " command=" + fingerprint(command),
                 false,
                 false);

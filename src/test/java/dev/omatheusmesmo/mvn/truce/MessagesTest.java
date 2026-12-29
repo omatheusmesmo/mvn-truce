@@ -73,6 +73,7 @@ class MessagesTest {
                 new Workplace("/work/shop", ""),
                 Set.of(),
                 false,
-                false);
+                false,
+                Ticket.Seen.NOTHING);
     }
 }

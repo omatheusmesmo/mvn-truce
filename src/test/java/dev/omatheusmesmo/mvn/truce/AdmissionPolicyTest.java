@@ -197,7 +197,8 @@ class AdmissionPolicyTest {
                 new Workplace("/work", ""),
                 Set.of(output),
                 false,
-                true);
+                true,
+                Ticket.Seen.NOTHING);
     }
 
     private static Decision.Outcome decide(
@@ -243,6 +244,7 @@ class AdmissionPolicyTest {
                 new Workplace("/work", ""),
                 outputs,
                 longRunning,
-                false);
+                false,
+                Ticket.Seen.NOTHING);
     }
 }

@@ -20,6 +20,7 @@ import java.util.stream.Stream;
  * @param waitingFor  what a build in the queue waits for, in one word, for those who look at the queue
  * @param outputs     the directories of the modules that the build writes to
  * @param longRunning whether this is a development mode, which stays open for hours and mostly waits
+ * @param seen        what was measured so far, for the build that finds this ticket when this one was killed
  * @param inside      whether another ticket already has the memory of this build, which then only needs its directories
  */
 record Ticket(
@@ -36,7 +37,8 @@ record Ticket(
         Workplace workplace,
         Set<String> outputs,
         boolean longRunning,
-        boolean inside) {
+        boolean inside,
+        Seen seen) {
 
     private static final String SEPARATOR = "\n";
 
@@ -73,6 +75,25 @@ record Ticket(
         return with(pid, BEFORE_THE_COMPUTER_STARTED, queuedAt, waited, startedAt, waitingFor);
     }
 
+    Ticket with(Seen measured) {
+        return new Ticket(
+                pid,
+                processStart,
+                kind,
+                queuedAt,
+                waited,
+                startedAt,
+                waitingFor,
+                estimate,
+                project,
+                agent,
+                workplace,
+                outputs,
+                longRunning,
+                inside,
+                measured);
+    }
+
     private Ticket with(
             long newPid,
             long newProcessStart,
@@ -94,7 +115,8 @@ record Ticket(
                 workplace,
                 outputs,
                 longRunning,
-                inside);
+                inside,
+                seen);
     }
 
     /** Whether this is the same build again, started in the same place. */
@@ -167,6 +189,8 @@ record Ticket(
         properties.setProperty("outputs", String.join(SEPARATOR, outputs));
         properties.setProperty("long-running", Boolean.toString(longRunning));
         properties.setProperty("inside", Boolean.toString(inside));
+        properties.setProperty("peak-mb", Long.toString(seen.peak()));
+        properties.setProperty("kernel-kills", Long.toString(seen.kernelKills()));
         return properties;
     }
 
@@ -188,9 +212,21 @@ record Ticket(
                             .filter(output -> !output.isEmpty())
                             .collect(Collectors.toUnmodifiableSet()),
                     Boolean.parseBoolean(properties.getProperty("long-running")),
-                    Boolean.parseBoolean(properties.getProperty("inside"))));
+                    Boolean.parseBoolean(properties.getProperty("inside")),
+                    new Seen(
+                            Long.parseLong(properties.getProperty("peak-mb", "0")),
+                            Long.parseLong(properties.getProperty("kernel-kills", "0")))));
         } catch (RuntimeException e) {
             return Optional.empty();
         }
+    }
+
+    /**
+     * @param peak        megabytes, or 0 while nothing is known
+     * @param kernelKills how many processes the kernel had ended for lack of memory when the build started
+     */
+    record Seen(long peak, long kernelKills) {
+
+        static final Seen NOTHING = new Seen(0, 0);
     }
 }

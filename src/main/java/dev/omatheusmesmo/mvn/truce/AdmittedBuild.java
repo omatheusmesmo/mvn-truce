@@ -11,6 +11,8 @@ final class AdmittedBuild {
 
     private static final long SAMPLING_MILLIS = 1000;
     private static final Duration LOCK_PATIENCE = Duration.ofSeconds(1);
+    private static final Duration PEAK_PAUSE = Duration.ofSeconds(5);
+    private static final double PEAK_STEP = 1.1;
 
     private final BuildKind kind;
     private final Duration waited;
@@ -20,9 +22,13 @@ final class AdmittedBuild {
     private final Messages messages;
     private final ReportMode report;
     private final Truce.Output output;
+    private final long kernelKills;
     private Ticket ticket;
+    private boolean left;
+    private long peakWritten = System.nanoTime();
     private Optional<KillWatch> watch = Optional.empty();
 
+    /** @param kernelKills how many processes the kernel had ended for lack of memory when the build started */
     AdmittedBuild(
             Ticket ticket,
             BuildKind kind,
@@ -32,7 +38,8 @@ final class AdmittedBuild {
             MemoryRecorder recorder,
             Messages messages,
             ReportMode report,
-            Truce.Output output) {
+            Truce.Output output,
+            long kernelKills) {
         this.ticket = ticket;
         this.kind = kind;
         this.waited = waited;
@@ -42,10 +49,11 @@ final class AdmittedBuild {
         this.messages = messages;
         this.report = report;
         this.output = output;
+        this.kernelKills = kernelKills;
     }
 
     MemoryRecorder measure() {
-        recorder.start(SAMPLING_MILLIS);
+        recorder.start(SAMPLING_MILLIS, this::keep);
         return recorder;
     }
 
@@ -62,31 +70,50 @@ final class AdmittedBuild {
         if (start.isEmpty()) {
             return;
         }
-        Ticket next = ticket().heldBy(pid, start.getAsLong());
         try {
-            store.exclusively(LOCK_PATIENCE, () -> replace(next));
+            store.exclusively(LOCK_PATIENCE, () -> replace(pid, start.getAsLong()));
         } catch (TicketStore.LockedException e) {
-            replace(next);
+            replace(pid, start.getAsLong());
         }
     }
 
     void leave() throws IOException {
-        store.remove(ticket());
+        store.remove(lastTicket());
     }
 
-    private Ticket replace(Ticket next) throws IOException {
+    private synchronized Ticket lastTicket() {
+        left = true;
+        return ticket;
+    }
+
+    private synchronized Ticket replace(long pid, long start) throws IOException {
+        Ticket next = ticket.heldBy(pid, start);
         store.save(next);
-        leave();
-        return hold(next);
+        store.remove(ticket);
+        ticket = next;
+        return next;
+    }
+
+    /** Not each time, since a peak that is a little too low is good enough for a build that was killed. */
+    private synchronized void keep(long peak) {
+        long now = System.nanoTime();
+        if (left
+                || ticket.inside()
+                || peak <= ticket.seen().peak() * PEAK_STEP
+                || now - peakWritten < PEAK_PAUSE.toNanos()) {
+            return;
+        }
+        peakWritten = now;
+        ticket = ticket.with(new Ticket.Seen(peak, kernelKills));
+        try {
+            store.save(ticket);
+        } catch (IOException e) {
+            return;
+        }
     }
 
     private synchronized Ticket ticket() {
         return ticket;
-    }
-
-    private synchronized Ticket hold(Ticket next) {
-        ticket = next;
-        return next;
     }
 
     /**
@@ -94,7 +121,8 @@ final class AdmittedBuild {
      *
      * @param advice what else is known about a build that failed
      */
-    void end(boolean failed, Function<MemoryRecorder.Recording, Optional<String>> advice) throws IOException {
+    void end(boolean failed, Function<MemoryRecorder.Recording, Optional<FailureAdvice.Advice>> advice)
+            throws IOException {
         recorder.close();
         leave();
         if (ticket().inside()) {
@@ -103,14 +131,14 @@ final class AdmittedBuild {
         recorder.sample();
         MemoryRecorder.Recording recording = recorder.recording();
         Optional<KillWatch.Kills> kills = watch.flatMap(KillWatch::kills);
-        history.record(kind, recording.peak(), ticket().estimate(), failed || kills.isPresent());
+        Optional<FailureAdvice.Advice> reason =
+                failed && kills.isEmpty() ? advice.apply(recording) : Optional.empty();
+        history.record(kind, outcome(failed, kills, reason), recording, ticket().estimate());
         kills.map(messages::killed).ifPresent(output::warn);
         if (report == ReportMode.OFF) {
             return;
         }
-        if (failed && kills.isEmpty()) {
-            advice.apply(recording).map(text -> Messages.PREFIX + text).ifPresent(output::warn);
-        }
+        reason.map(known -> Messages.PREFIX + known.text()).ifPresent(output::warn);
         boolean waitedToStart = waited.compareTo(Duration.ofSeconds(1)) >= 0;
         if (report == ReportMode.ON || waitedToStart || !ticket().agent().isEmpty()) {
             output.info(messages.finished(recording, waited));
@@ -118,5 +146,13 @@ final class AdmittedBuild {
         if (report == ReportMode.ON) {
             messages.steps(recording).forEach(output::info);
         }
+    }
+
+    private static PeakHistory.Outcome outcome(
+            boolean failed, Optional<KillWatch.Kills> kills, Optional<FailureAdvice.Advice> reason) {
+        if (kills.isPresent() || reason.filter(FailureAdvice.Advice::outOfMemory).isPresent()) {
+            return PeakHistory.Outcome.OUT_OF_MEMORY;
+        }
+        return failed ? PeakHistory.Outcome.FAILED : PeakHistory.Outcome.SUCCEEDED;
     }
 }

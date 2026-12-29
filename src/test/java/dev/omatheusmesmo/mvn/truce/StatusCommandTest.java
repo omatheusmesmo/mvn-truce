@@ -73,7 +73,8 @@ class StatusCommandTest {
                 new Workplace("/work/a\u00e7a\u00ed/shop-fix", "fix/\"cart\""),
                 Set.of(),
                 false,
-                false);
+                false,
+                Ticket.Seen.NOTHING);
     }
 
     private String print(boolean json) throws IOException {

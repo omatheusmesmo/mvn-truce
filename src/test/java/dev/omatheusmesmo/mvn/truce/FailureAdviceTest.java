@@ -1,6 +1,7 @@
 package dev.omatheusmesmo.mvn.truce;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.List;
@@ -28,6 +29,18 @@ class FailureAdviceTest {
     }
 
     @Test
+    void onlyALackOfFreeMemoryIsAReasonToAskForMore() {
+        assertFalse(outOfMemory("OutOfMemoryError: Java heap space, then Process Exit Code: 137"));
+        assertTrue(outOfMemory("The command was killed, exit code 137"));
+        assertTrue(outOfMemory("Cannot run program \"java\": error=12, Cannot allocate memory"));
+        assertTrue(outOfMemory("There is insufficient memory for the Java Runtime Environment to continue."));
+    }
+
+    private static boolean outOfMemory(String message) {
+        return FailureAdvice.of(List.of(new Exception(message)), 300).orElseThrow().outOfMemory();
+    }
+
+    @Test
     void saysNothingAboutOtherFailures() {
         Exception loop = new Exception("There are test failures.");
         loop.addSuppressed(new Exception("exit code 1", loop));
@@ -36,6 +49,6 @@ class FailureAdviceTest {
     }
 
     private static String advice(Throwable failure) {
-        return FailureAdvice.of(List.of(failure), 300).orElseThrow();
+        return FailureAdvice.of(List.of(failure), 300).orElseThrow().text();
     }
 }

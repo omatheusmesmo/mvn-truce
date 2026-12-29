@@ -119,6 +119,29 @@ class GateTest {
     }
 
     @Test
+    void whatAKilledBuildSawIsNotLost() throws Exception {
+        Ticket running = inSharedDirectory(other.toHandle()).started(Instant.now()).with(new Ticket.Seen(700, 3));
+        store.save(running);
+        other.destroyForcibly().waitFor();
+        List<Ticket> found = new ArrayList<>();
+
+        gate(() -> ROOM, "run").enter(ticketOf(ProcessHandle.current()), new Gate.Observer() {
+
+            @Override
+            public void waits(Gate.Waiting waiting) {
+                throw new IllegalStateException("nothing to wait for");
+            }
+
+            @Override
+            public void found(Ticket killed) {
+                found.add(killed);
+            }
+        });
+
+        assertEquals(List.of(running), found);
+    }
+
+    @Test
     void theQueueShowsWhyABuildWaits() throws Exception {
         List<Optional<String>> reasons = new ArrayList<>();
 
@@ -397,6 +420,7 @@ class GateTest {
                 new Workplace(directory, ""),
                 Set.of(directory),
                 false,
-                false);
+                false,
+                Ticket.Seen.NOTHING);
     }
 }
