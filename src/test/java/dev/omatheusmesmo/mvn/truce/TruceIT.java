@@ -523,6 +523,30 @@ class TruceIT {
         }
     }
 
+    @Test
+    void theKernelEndsATestJvmBeforeTheDesktop() throws Exception {
+        Path project = maven.projectWithTest("sample", "Files.copy(Path.of(\"/proc/self/oom_score_adj\"), Path.of(\"score\"));"
+                + "Files.writeString(Path.of(\"pid\"), Long.toString(ProcessHandle.current().pid()));");
+
+        MavenFixture.Build build = maven.start(project, PERSON, List.of("test"));
+
+        assertEquals(0, build.exitCode(), build.output());
+        assertEquals("500", Files.readString(project.resolve("score")).trim());
+        assertNotEquals(Long.toString(build.process().pid()), Files.readString(project.resolve("pid")));
+    }
+
+    @Test
+    void theKernelEndsACommandBeforeTheOneThatReports() throws Exception {
+        int own = Integer.parseInt(Files.readString(Path.of("/proc/self/oom_score_adj")).trim());
+        assumeTrue(own < 500, "these tests run in a build that already has the value");
+        MavenFixture.Build build = maven.run(
+                directory, PERSON, List.of("sh", "-c", "cat /proc/$PPID/oom_score_adj /proc/self/oom_score_adj; sleep 1;"
+                        + " cat /proc/$PPID/oom_score_adj"));
+
+        assertEquals(0, build.exitCode(), build.output());
+        assertTrue(build.output().endsWith("500\n" + own + "\n"), build.output());
+    }
+
     private List<String> printing() throws IOException {
         Files.writeString(directory.resolve("print.sh"), "cat /proc/self/cgroup\nprintf '<%s>' \"$@\"\nexit 42\n");
         return List.of("sh", "print.sh", "$HOME", "a  b", "it's \"quoted\"", "", "*", "$$");

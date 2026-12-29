@@ -15,7 +15,7 @@ import java.util.Set;
 
 /**
  * Runs any command like a build. This process waits in the queue, measures and reports. It stays outside the group with
- * the memory limit, so it can still tell what happened when the kernel ends the command.
+ * the memory limit and is not among the first that the kernel ends, so it can still tell what happened to the command.
  *
  * <p>Arguments can contain secrets, so nothing here stores or prints them.
  */
@@ -76,11 +76,15 @@ final class RunCommand {
     }
 
     private int execute(Optional<MemoryLimit> limit) throws InterruptedException {
+        OutOfMemoryOrder order = new OutOfMemoryOrder();
+        OptionalInt before = build.isPresent() ? order.raise() : OptionalInt.empty();
         try {
             child.start(limit.map(group -> group.around(command)).orElse(command));
         } catch (IOException e) {
             ERRORS.warn(Messages.PREFIX + "The command " + name(command) + " could not be started.");
             return NOT_FOUND;
+        } finally {
+            order.restore(before);
         }
         if (build.isPresent() && !child.stopped()) {
             handOver(build.get());

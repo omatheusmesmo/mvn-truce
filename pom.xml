@@ -144,6 +144,8 @@
             <it.version>${project.version}</it.version>
             <it.repository>${project.build.directory}/it-repo</it.repository>
             <it.repository.tail>${settings.localRepository}</it.repository.tail>
+            <it.junit.version>${junit.version}</it.junit.version>
+            <it.surefire.version>${surefire.version}</it.surefire.version>
             <it.jar>${project.build.directory}/${project.build.finalName}.jar</it.jar>
           </systemPropertyVariables>
         </configuration>

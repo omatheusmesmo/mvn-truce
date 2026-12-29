@@ -92,6 +92,7 @@ public class TruceLifecycleParticipant extends AbstractMavenLifecycleParticipant
         if (truce.get().inside()) {
             return;
         }
+        new OutOfMemoryOrder().raise();
         Optional<MemoryLimit> limit = insideDaemon() ? Optional.empty() : truce.get().limit();
         if (limit.isPresent()) {
             admitted.watch(limit.get().join(ProcessHandle.current().pid()));

@@ -169,7 +169,8 @@ class GateTest {
     void aBuildDecidesAgainWhenTheLockIsFree() throws Exception {
         AtomicReference<MemorySnapshot> memory = new AtomicReference<>(NO_ROOM);
         try (LockHolder lock = new LockHolder(home)) {
-            Gate.Passage passage = gate(memory::get, "run").enter(ticketOf(ProcessHandle.current()), waiting -> {
+            Gate gate = gate(memory::get, "run", Duration.ofSeconds(30));
+            Gate.Passage passage = gate.enter(ticketOf(ProcessHandle.current()), waiting -> {
                 lock.take();
                 memory.set(ROOM);
                 CompletableFuture.delayedExecutor(100, TimeUnit.MILLISECONDS).execute(lock::close);
@@ -334,8 +335,12 @@ class GateTest {
     }
 
     private Gate gate(Supplier<MemorySnapshot> memory, String onTimeout) {
+        return gate(memory, onTimeout, MAX_WAIT);
+    }
+
+    private Gate gate(Supplier<MemorySnapshot> memory, String onTimeout, Duration maxWait) {
         Properties properties = new Properties();
-        properties.setProperty("truce.max-wait", MAX_WAIT.toString());
+        properties.setProperty("truce.max-wait", maxWait.toString());
         properties.setProperty("truce.on-timeout", onTimeout);
         TruceConfig config =
                 TruceConfigLoader.load(properties, Map.of(), home.resolve("none"), home.resolve("none")).config();

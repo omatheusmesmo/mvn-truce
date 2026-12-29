@@ -109,6 +109,57 @@ final class MavenFixture implements AutoCloseable {
         return project;
     }
 
+    /** A project with one JUnit test, which Surefire runs in a JVM of its own. */
+    Path projectWithTest(String name, String statement) throws IOException {
+        Path project = project(name, "");
+        Files.writeString(project.resolve("pom.xml"), """
+                <project xmlns="http://maven.apache.org/POM/4.0.0">
+                  <modelVersion>4.0.0</modelVersion>
+                  <groupId>dev.omatheusmesmo.fixture</groupId>
+                  <artifactId>%s</artifactId>
+                  <version>1.0.0</version>
+                  <properties>
+                    <maven.compiler.release>17</maven.compiler.release>
+                    <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
+                  </properties>
+                  <dependencies>
+                    <dependency>
+                      <groupId>org.junit.jupiter</groupId>
+                      <artifactId>junit-jupiter</artifactId>
+                      <version>%s</version>
+                      <scope>test</scope>
+                    </dependency>
+                  </dependencies>
+                  <build>
+                    <plugins>
+                      <plugin>
+                        <artifactId>maven-compiler-plugin</artifactId>
+                        <version>3.14.1</version>
+                      </plugin>
+                      <plugin>
+                        <artifactId>maven-surefire-plugin</artifactId>
+                        <version>%s</version>
+                      </plugin>
+                    </plugins>
+                  </build>
+                </project>
+                """.formatted(name, required("it.junit.version"), required("it.surefire.version")));
+        Path tests = Files.createDirectories(project.resolve("src/test/java"));
+        Files.writeString(tests.resolve("ForkTest.java"), """
+                import java.nio.file.Files;
+                import java.nio.file.Path;
+
+                class ForkTest {
+
+                    @org.junit.jupiter.api.Test
+                    void run() throws Exception {
+                        %s
+                    }
+                }
+                """.formatted(statement));
+        return project;
+    }
+
     Build start(Path project, Map<String, String> environment, List<String> arguments) throws IOException {
         return start(List.of(), project, environment, arguments);
     }

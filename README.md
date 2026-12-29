@@ -42,6 +42,8 @@ The price is that one runaway build can take a neighbour with it.
 
 The size of the shared limit comes from `truce.reserve` in `~/.m2/mvn-truce/truce.properties`, or from the default. The other places cannot change it, because it applies to all builds that run.
 
+Other programs can still take the rest of the memory. The kernel then has to end something on the whole computer, so builds also raise their `oom_score_adj` to 500, and everything they start inherits it. Applications of the desktop usually have 200 to 300, so a build goes first unless one of them is far larger. This works without systemd too, and a higher value stays as it is.
+
 A build that is already in a group with a limit stays there. Without systemd there is no limit, and the rest works the same.
 
 ## Other commands
