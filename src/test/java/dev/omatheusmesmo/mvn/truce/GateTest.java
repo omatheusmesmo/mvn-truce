@@ -6,6 +6,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.io.File;
 import java.io.IOException;
 import java.nio.file.Path;
 import java.time.Duration;
@@ -18,6 +19,7 @@ import java.util.Properties;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Supplier;
 
@@ -94,6 +96,26 @@ class GateTest {
         assertTrue(passage.announced());
         assertEquals(1, notices.size());
         assertEquals(1, notices.get(0).running().size());
+    }
+
+    /** For example when the disk is full. */
+    @Test
+    void aBuildThatCannotWriteWhyItWaitsGoesOnWaiting() throws Exception {
+        store.save(inSharedDirectory(other.toHandle()).started(Instant.now()));
+        File builds = home.resolve("builds").toFile();
+        AtomicInteger decisions = new AtomicInteger();
+        Supplier<MemorySnapshot> memory = () -> {
+            builds.setWritable(decisions.incrementAndGet() >= 4);
+            if (decisions.get() == 4) {
+                other.destroyForcibly().onExit().join();
+            }
+            return ROOM;
+        };
+
+        Gate.Passage passage = enter(inSharedDirectory(ProcessHandle.current()), memory, "run");
+
+        assertEquals(Gate.Result.ADMITTED, passage.result());
+        assertEquals(5, decisions.get());
     }
 
     @Test

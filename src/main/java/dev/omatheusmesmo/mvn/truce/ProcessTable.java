@@ -120,6 +120,15 @@ final class ProcessTable {
         }
     }
 
+    /** Another one each time the computer starts. */
+    static String boot() {
+        try {
+            return Files.readString(PROC.resolve("sys/kernel/random/boot_id")).trim();
+        } catch (IOException e) {
+            return "";
+        }
+    }
+
     static boolean sandboxed() {
         return !namespace().equals(OUTSIDE_ANY_SANDBOX);
     }

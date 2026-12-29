@@ -13,15 +13,21 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import java.util.OptionalLong;
+import java.util.Properties;
 import java.util.Set;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
 /**
  * The builds of this user, one file each. A build that was killed leaves a file that nobody counts. When it was still
  * waiting, the file keeps its place for a while, because coding agents stop a command that takes long and start it
- * again. Neither does a build
- * count for the ones in another process id namespace, which cannot tell whether it still runs.
+ * again. Neither does a build count for the ones in another process id namespace, which cannot tell whether it still
+ * runs.
+ *
+ * <p>Several versions of this extension can use the same files at the same time. Each one ignores the properties that
+ * it does not know, and can do without the ones that an older version does not write.
  */
 final class TicketStore {
 
@@ -29,10 +35,12 @@ final class TicketStore {
     static final Duration PLACE_KEPT = Duration.ofMinutes(5);
     private static final Duration LONGEST_LOCK = Duration.ofSeconds(10);
     private static final long LOCK_PAUSE_MILLIS = 10;
+    private static final String BOOT = "boot";
 
     private final Path directory;
     private final String namespace;
     private final Duration longestLock;
+    private final String boot = ProcessTable.boot();
 
     TicketStore(Path home) {
         this(home, ProcessTable.namespace());
@@ -87,7 +95,9 @@ final class TicketStore {
     }
 
     void save(Ticket ticket) throws IOException {
-        PropertyFiles.write(file(ticket), ticket.toProperties());
+        Properties properties = ticket.toProperties();
+        properties.setProperty(BOOT, boot);
+        PropertyFiles.write(file(ticket), properties);
     }
 
     void remove(Ticket ticket) throws IOException {
@@ -103,20 +113,21 @@ final class TicketStore {
     }
 
     /**
-     * Deletes the files of builds that ended without doing it. A file that says nothing about a process of this
-     * namespace, for example the one of a sandbox, goes when it is old. Needs the lock, or it could delete the new file
-     * of a process that got the id of an old one.
+     * Deletes the files of builds that ended without doing it. The ones of other namespaces, for example of a sandbox,
+     * go when they are old, and a damaged one goes with the process in its name. Needs the lock, or it could delete the
+     * new file of a process that got the id of an old one.
      */
     void clean(Instant now) throws IOException {
         for (Path file : PropertyFiles.list(directory)) {
             Optional<Ticket> ticket = read(file);
             boolean useless = ticket.isPresent()
                     ? !ticket.get().alive() && !(ticket.get().waitsForItsTurn() && writtenWithin(PLACE_KEPT, file, now))
-                    : !writtenWithin(ABANDONED, file, now);
+                    : isOfEndedProcess(file) || !writtenWithin(ABANDONED, file, now);
             if (useless) {
                 delete(file);
             }
         }
+        PropertyFiles.deleteUnfinished(directory, now);
     }
 
     /** The oldest place that the same build left when it was stopped before its turn came. */
@@ -138,14 +149,24 @@ final class TicketStore {
     private Optional<Ticket> read(Path file) {
         return Optional.of(file)
                 .filter(candidate -> candidate.getFileName().toString().startsWith(namespace + "-"))
-                .flatMap(candidate -> Ticket.from(PropertyFiles.read(candidate)));
+                .map(PropertyFiles::read)
+                .flatMap(this::ticket);
+    }
+
+    private Optional<Ticket> ticket(Properties properties) {
+        boolean sameStart = properties.getProperty(BOOT, boot).equals(boot);
+        return Ticket.from(properties).map(ticket -> sameStart ? ticket : ticket.ofAnEarlierStart());
+    }
+
+    private boolean isOfEndedProcess(Path file) {
+        Matcher name = Pattern.compile(namespace + "-(\\d{1,18})\\D.*").matcher(file.getFileName().toString());
+        return name.matches() && ProcessTable.start(Long.parseLong(name.group(1))).isEmpty();
     }
 
     /** Another build can delete the file at any time. */
     private static boolean writtenWithin(Duration period, Path file, Instant now) {
         try {
-            Instant written = Files.getLastModifiedTime(file).toInstant();
-            return Duration.between(written, now).abs().compareTo(period) < 0;
+            return PropertyFiles.age(file, now).abs().compareTo(period) < 0;
         } catch (IOException e) {
             return true;
         }

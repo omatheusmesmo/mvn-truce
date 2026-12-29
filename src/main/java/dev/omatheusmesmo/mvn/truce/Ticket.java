@@ -40,6 +40,9 @@ record Ticket(
 
     private static final String SEPARATOR = "\n";
 
+    /** Process ids start again with the computer, and with them the times since then. No process has this one. */
+    private static final long BEFORE_THE_COMPUTER_STARTED = -1;
+
     static final Comparator<Ticket> ARRIVAL =
             Comparator.comparing(Ticket::queuedAt).thenComparing(Ticket::pid);
 
@@ -63,6 +66,11 @@ record Ticket(
     /** This build in the place of one that was stopped while it waited. */
     Ticket inPlaceOf(Ticket stopped) {
         return with(pid, processStart, stopped.queuedAt, stopped.waited, startedAt, waitingFor);
+    }
+
+    /** This build after the computer was started again, when another process can have the same id. */
+    Ticket ofAnEarlierStart() {
+        return with(pid, BEFORE_THE_COMPUTER_STARTED, queuedAt, waited, startedAt, waitingFor);
     }
 
     private Ticket with(

@@ -152,9 +152,9 @@ final class Gate {
         private void takePlaceBack(Instant now) throws IOException {
             Optional<Ticket> place = store.placeOf(ticket, now);
             if (place.isPresent()) {
-                store.remove(place.get());
                 ticket = ticket.inPlaceOf(place.get());
-                store.save(ticket);
+                show();
+                store.remove(place.get());
                 earlier = ticket.waited();
                 returned = true;
             }
@@ -177,12 +177,21 @@ final class Gate {
         }
 
         /** Does not write each time, since every waiting build comes here once per second. */
-        private void explain(Decision decision) throws IOException {
+        private void explain(Decision decision) {
             Duration waited = waited();
             if (!ticket.waitingFor().equals(Optional.of(decision.reason()))
                     || waited.minus(ticket.waited()).compareTo(RECORDED) >= 0) {
                 ticket = ticket.waiting(decision.reason(), waited);
+                show();
+            }
+        }
+
+        /** Without space on the disk the others do not see this build, and it still has to wait for them. */
+        private void show() {
+            try {
                 store.save(ticket);
+            } catch (IOException e) {
+                return;
             }
         }
 

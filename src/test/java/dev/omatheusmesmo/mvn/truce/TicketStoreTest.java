@@ -1,6 +1,9 @@
 package dev.omatheusmesmo.mvn.truce;
 
+import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import java.io.IOException;
@@ -10,6 +13,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
+import java.util.Properties;
 import java.util.Set;
 
 import org.junit.jupiter.api.BeforeEach;
@@ -57,6 +61,94 @@ class TicketStoreTest {
                 own.pid(), own.processStart() - 1, "kind", own.queuedAt(), Duration.ZERO, Optional.empty(), Optional.empty(), 1, "old", "", own.workplace(), Set.of(), false, false));
 
         assertEquals(List.of(), store.alive());
+    }
+
+    /** Process ids and their start times begin again with the computer. */
+    @Test
+    void aTicketFromBeforeTheComputerStartedDoesNotCount() throws IOException {
+        Ticket ticket = ticketOf(ProcessHandle.current()).started(Instant.now());
+        store.save(ticket);
+        change("boot", "another-start");
+
+        assertEquals(List.of(), store.alive());
+        store.clean(Instant.now());
+        assertEquals(List.of(), PropertyFiles.list(home.resolve("builds")));
+    }
+
+    /** Written by the version before this one. */
+    @Test
+    void readsTheTicketOfAnOlderVersion() throws IOException {
+        ProcessHandle own = ProcessHandle.current();
+        Path file = home.resolve("builds").resolve(ProcessTable.namespace() + "-" + own.pid() + ".properties");
+        Files.createDirectories(file.getParent());
+        Files.writeString(file, """
+                pid=%d
+                process-start=%d
+                queued-at=2026-12-28T12\\:00\\:00Z
+                started-at=2026-12-28T12\\:00\\:00Z
+                estimate-mb=100
+                project=sample
+                agent=codex
+                directory=/work/sample
+                branch=main
+                outputs=/work/sample
+                long-running=false
+                inside=false
+                """.formatted(own.pid(), ProcessTable.start(own.pid()).orElseThrow()));
+
+        Ticket ticket = store.alive().get(0);
+
+        assertTrue(ticketOf(own).hasToWaitFor(ticket));
+    }
+
+    @Test
+    void ignoresWhatANewerVersionAdds() throws IOException {
+        Ticket ticket = ticketOf(ProcessHandle.current());
+        store.save(ticket);
+        change("invented-later", "yes");
+
+        assertEquals(List.of(ticket), store.alive());
+    }
+
+    @Test
+    void aDamagedFileGoesWithItsProcess() throws Exception {
+        Process process = new ProcessBuilder("sleep", "60").start();
+        store.save(ticketOf(process.toHandle()));
+        Path file = PropertyFiles.list(home.resolve("builds")).get(0);
+        Files.writeString(file, "");
+
+        store.clean(Instant.now());
+        assertTrue(Files.exists(file));
+        process.destroyForcibly().waitFor();
+        store.clean(Instant.now());
+
+        assertFalse(Files.exists(file));
+    }
+
+    @Test
+    void cleaningRemovesFilesThatWereNeverFinished() throws IOException {
+        Path left = Files.createFile(Files.createDirectories(home.resolve("builds")).resolve("write1.tmp"));
+
+        store.clean(Instant.now());
+        assertTrue(Files.exists(left));
+        store.clean(Instant.now().plus(Duration.ofHours(2)));
+        assertFalse(Files.exists(left));
+    }
+
+    /** Other builds write without the lock, so a file can be gone right after it was listed. */
+    @Test
+    void cleaningGoesOnWhenAFileDisappears() throws IOException {
+        Path builds = Files.createDirectories(home.resolve("builds"));
+        Files.createSymbolicLink(builds.resolve("write1.tmp"), home.resolve("gone"));
+
+        assertDoesNotThrow(() -> store.clean(Instant.now()));
+    }
+
+    private void change(String name, String value) throws IOException {
+        Path file = PropertyFiles.list(home.resolve("builds")).get(0);
+        Properties properties = PropertyFiles.read(file);
+        properties.setProperty(name, value);
+        PropertyFiles.write(file, properties);
     }
 
     @Test
