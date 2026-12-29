@@ -15,9 +15,12 @@ final class Messages {
     static final String USAGE = """
             Usage: java -jar mvn-truce.jar [--json]
                    java -jar mvn-truce.jar run -- <command> [arguments]
+                   java -jar mvn-truce.jar forget [--project <name>]
 
             Without arguments it shows the memory of the computer and the builds in the queue, with --json as JSON.
             run waits until there is room for the command, and then runs it.
+            forget deletes what is known about the memory of earlier builds: of all projects, or of the ones with this
+            artifactId or groupId:artifactId.
             """;
 
     static final String PREFIX = "[mvn-truce] ";

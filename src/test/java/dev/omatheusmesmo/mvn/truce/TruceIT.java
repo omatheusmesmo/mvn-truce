@@ -452,6 +452,23 @@ class TruceIT {
         assertEquals(1, learned("peaks-mb").size(), "only the second build has a peak that is complete");
     }
 
+    @Test
+    void canForgetWhatItLearned() throws Exception {
+        for (String program : List.of("true", "sh")) {
+            MavenFixture.Build build = maven.run(directory, PERSON, List.of(program, "/dev/null"));
+            assertEquals(0, build.exitCode(), build.output());
+        }
+
+        MavenFixture.Build one = maven.jar(directory, PERSON, List.of("forget", "--project", "true"));
+        assertEquals("Forgot the memory of 1 kind of builds.\n", one.awaitEnd());
+        MavenFixture.Build wrong = maven.jar(directory, PERSON, List.of("forget", "sh"));
+        assertEquals(2, wrong.exitCode(), wrong.output());
+        assertEquals(1, learned("project").size());
+        MavenFixture.Build all = maven.jar(directory, PERSON, List.of("forget"));
+        assertEquals("Forgot the memory of 1 kind of builds.\n", all.awaitEnd());
+        assertEquals(List.of(), learned("project"));
+    }
+
     /** What a new version of the jar does to the commands that the old one started, even when a copy goes wrong. */
     @Test
     void aCommandEndsNormallyWhenTheJarIsReplaced() throws Exception {

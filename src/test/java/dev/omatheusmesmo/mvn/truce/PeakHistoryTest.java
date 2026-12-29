@@ -243,6 +243,20 @@ class PeakHistoryTest {
         assertEquals(OptionalLong.of(2_000), history.estimate(TESTS));
     }
 
+    @Test
+    void canForgetOneProjectOrAll() throws IOException {
+        succeed(TESTS, 3_000);
+        succeed(COMPILE, 1_000);
+        BuildKind other = new BuildKind("acme:other", 1, "goals=[verify]", true, false);
+        succeed(other, 500);
+
+        assertEquals(2, history.forget("acme:shop"::equals));
+        assertEquals(OptionalLong.empty(), history.estimate(TESTS));
+        assertEquals(OptionalLong.of(500), history.estimate(other));
+        assertEquals(1, history.forget(project -> true));
+        assertEquals(List.of(), PropertyFiles.list(peaks()));
+    }
+
     private void succeed(BuildKind kind, long peak) throws IOException {
         history.record(kind, SUCCEEDED, recording(peak, "core surefire:test"), 2_000);
     }

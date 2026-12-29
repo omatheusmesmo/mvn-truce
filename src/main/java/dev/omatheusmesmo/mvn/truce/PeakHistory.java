@@ -11,6 +11,7 @@ import java.util.List;
 import java.util.Objects;
 import java.util.OptionalLong;
 import java.util.Properties;
+import java.util.function.Predicate;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
@@ -141,6 +142,17 @@ final class PeakHistory {
 
     private long raised(long peak, long asked) {
         return Math.max(peak, Math.min(highestRaise, Math.round(RAISE * Math.max(peak, asked))));
+    }
+
+    /** Returns how many kinds of builds it knew. */
+    int forget(Predicate<String> project) throws IOException {
+        int forgotten = 0;
+        for (Path file : PropertyFiles.list(directory)) {
+            if (project.test(PropertyFiles.read(file).getProperty(PROJECT, "")) && Files.deleteIfExists(file)) {
+                forgotten++;
+            }
+        }
+        return forgotten;
     }
 
     private static OptionalLong estimate(Properties properties) {
