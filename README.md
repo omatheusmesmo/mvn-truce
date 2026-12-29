@@ -16,6 +16,8 @@ Build it and put it in the local repository, which takes a few seconds without t
 mvn install -DskipTests
 ```
 
+The same command puts a newer version in its place. Builds that are running go on, and builds of both versions respect each other in the queue.
+
 Then add it to `~/.m2/extensions.xml` for all projects (Maven 3.10 or later), or to `.mvn/extensions.xml` of one project (also Maven 3.9):
 
 ```xml
@@ -48,6 +50,8 @@ java -jar mvn-truce-0.1.0-SNAPSHOT.jar
 4. When it starts, it moves itself into the control group that all builds share, through the systemd of the user. That group has the memory limit.
 5. While it runs, its memory and the memory of every process it started are sampled once per second. The peak is remembered for the next time.
 
+A build asks for the highest of the last five peaks of its kind, after taking a quarter off an older one for each build since.
+
 Other programs count too, because the decision uses the memory of the whole computer.
 
 - Small builds can pass a large one that does not fit yet, for two minutes at most while other builds run.
@@ -55,6 +59,30 @@ Other programs count too, because the decision uses the memory of the whole comp
 - After ten minutes a build starts even without room, the one that came first before the others. The next one follows a minute later, or as soon as the previous one ends.
 - Two builds do not write to the same directory at the same time. What counts are the modules that each one builds: a build of one module and one of the whole project take turns, and builds of different modules (`-pl`) run together. This wait has no time limit, because the second build would break the first.
 - Worktrees are separate directories, so their builds run together, and they share what was learned about the project.
+
+## What it learns
+
+Two builds are of the same kind when Maven makes the same of them, not when their command lines look the same: the goals, the modules that are built, the active profiles, the threads, the heap of Maven, and which tests run. It does not matter whether a profile or `skipTests` comes from the command line, the project or the settings.
+
+- Properties that change the memory count with their value, such as `forkCount`, `parallel`, `quarkus.native.*` or an `-Xmx` in `argLine`. For `-Dtest` only the form counts: one class, a list or a pattern.
+- Any other property counts only by its name, and by its value when that is `true` or `false`. So `-Drevision=1.7` and `-Drevision=1.8` are the same kind, and `-Dfull-build` is a kind of its own, which asks for the largest amount of the project the first time.
+- Values can be secrets. Only those of the first group are stored, and all other names only as one hash.
+
+An estimate that is wrong corrects itself:
+
+- A build that ran out of memory leaves no true peak. The next one asks for half as much again, up to half of the memory, until one succeeds. A JVM that only reached its own `-Xmx` is no reason to ask for more.
+- A build that failed counts when it got to the step that usually needs the most, for example to its tests. Before that it can only raise the estimate.
+- A build that was killed leaves what it had used until then to the next build, which asks for at least that.
+- A project that lost more than half of its modules starts again, and a kind of build that nobody ran for 60 days is deleted.
+
+To start again by hand, for all projects or for one:
+
+```shell
+java -jar mvn-truce.jar forget
+java -jar mvn-truce.jar forget --project shop
+```
+
+The name is the `artifactId` of the root project, also with its `groupId`, or the program of a command.
 
 ## Coding agents
 
@@ -108,6 +136,7 @@ java -jar mvn-truce.jar run -- npx playwright test --workers=4
 - With `truce.on-timeout=fail`, a command that was not started gives exit code 75.
 - When this process is stopped with Ctrl-C or SIGTERM, it stops the command and what the command started, and passes on the exit code of the command. When it is killed with SIGKILL, the command goes on and keeps its place in the queue.
 - Messages go to the error stream.
+- A command that does not exist ends at once with exit code 127, and one that cannot be started with 126. Functions, aliases and commands of the shell itself, such as `cd`, need their shell: `run -- bash -ic 'my-function'`.
 - Arguments with accents need a locale such as `C.UTF-8`. Without one, Java replaces those characters, and a message says so.
 - The peak is remembered for the same command line in the same directory of a repository, also across worktrees. Arguments can contain secrets, so only their SHA-256 hash is stored, and the queue shows only the name of the program.
 - Commands other than Maven do not take turns for a directory.
@@ -157,6 +186,7 @@ A build that is already in a group with a limit stays there. Without systemd the
 - A build that was killed gives its place back at once. When it had not started yet, its place is kept for five minutes: the next build of the same kind in the same directories gets it, with the time already waited. Meanwhile it holds nobody back.
 - A waiting build that is suspended with Ctrl-Z holds nobody back, and takes part again when it continues. A running one keeps its directory and its memory.
 - Maven started by another build, for example in a test, does not wait for it.
+- What killed builds, a restart of the computer or a full disk leave in `~/.m2/mvn-truce` is ignored, and the next build deletes it.
 - When another process keeps the lock of the queue, waiting builds go on waiting until `truce.max-wait`, a new build starts after ten seconds without looking at the memory, and both still wait for a directory that a running build has.
 - Only a process that ends with its build takes part. `mvn-truce` does nothing in the Maven servers of IntelliJ IDEA, Eclipse and VS Code, in the Maven daemon (`mvnd`) and in the Maven shell (`mvnsh`), so builds in them do not wait.
 
@@ -166,7 +196,7 @@ A build that is already in a group with a limit stays there. Without systemd the
 - A runaway build can take a neighbour with it, because the kernel picks a process among all builds.
 - The limit covers only the builds, so it helps only when other programs leave enough memory for it to be reached. Otherwise the whole computer runs out of memory first.
 - `systemd-oomd` is a separate mechanism, which can end a whole build when memory is short, and then there is no message from `mvn-truce`.
-- When Maven itself is the largest process, for example when tests run inside it, the kernel can end Maven. Then there is no message.
+- When Maven itself is the largest process, for example when tests run inside it, the kernel can end Maven. It can also end Maven right after a larger process whose memory is not free yet. Then there is no message.
 - Containers, such as the ones of Testcontainers and Dev Services, are not part of the measured peak or of the limit. Once they run, their memory is no longer available, so later builds do notice them.
 - A waiting build keeps its own Maven process in memory.
 - Memory shared by several processes counts once for each, and a peak shorter than a second can be missed.
