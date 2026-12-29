@@ -504,7 +504,7 @@ class TruceIT {
         assertTrue(first.output().contains("released"), second.output());
         assertEquals(0, first.exitCode(), first.output());
         assertEquals(0, second.exitCode(), second.output());
-        assertTrue(second.output().contains("running now: sample (claude-code) inside another build"), second.output());
+        assertTrue(second.output().contains("running now: sample (claude-code) inside another build with pid "), second.output());
     }
 
     private static Map<String, String> commandWithRoom() {

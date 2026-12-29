@@ -1,7 +1,9 @@
 package dev.omatheusmesmo.mvn.truce;
 
 import java.time.Duration;
+import java.time.Instant;
 import java.util.List;
+import java.util.function.Function;
 import java.util.stream.Collectors;
 
 /**
@@ -36,7 +38,13 @@ final class Messages {
                 ? "Queued and not started yet: " + reason(waiting) + ". " + end(waiting.decision())
                 : "Still queued after " + format(waiting.waited()) + ": " + reason(waiting) + "."
                         + (waitsForDirectory(waiting.decision()) ? " " + end(waiting.decision()) : "");
-        return PREFIX + text + facts("state=queued reason=" + waiting.decision().reason()
+        String holders = waitsForDirectory(waiting.decision()) && !waiting.running().isEmpty()
+                ? " holder_pid="
+                        + waiting.running().stream()
+                                .map(ticket -> Long.toString(ticket.pid()))
+                                .collect(Collectors.joining(","))
+                : "";
+        return PREFIX + text + facts("state=queued reason=" + waiting.decision().reason() + holders
                 + " need_mb=" + waiting.ticket().estimate()
                 + " free_mb=" + Math.max(0, waiting.decision().free())
                 + " reserve_mb=" + waiting.decision().reserve()
@@ -129,10 +137,12 @@ final class Messages {
     }
 
     private static String reason(Gate.Waiting waiting) {
+        Function<Ticket, String> description =
+                waitsForDirectory(waiting.decision()) ? Messages::describe : Ticket::label;
         String running = waiting.running().isEmpty()
                 ? ""
                 : ", running now: "
-                        + waiting.running().stream().map(Ticket::label).collect(Collectors.joining(", "));
+                        + waiting.running().stream().map(description).collect(Collectors.joining(", "));
         return switch (waiting.decision().outcome()) {
             case WAIT_FOR_DIRECTORY -> "another build writes to the same directory" + running;
             case WAIT_FOR_TURN -> "builds ahead in the queue go first" + running;
@@ -141,6 +151,14 @@ final class Messages {
             default -> memory(waiting.ticket().estimate(), waiting.decision())
                     + (running.isEmpty() ? elsewhere(waiting) : running);
         };
+    }
+
+    /** Enough to look at the build that holds the directory, or to stop it. */
+    private static String describe(Ticket running) {
+        return running.label() + " with pid " + running.pid()
+                + running.startedAt()
+                        .map(start -> " for " + format(Duration.between(start, Instant.now())))
+                        .orElse("");
     }
 
     private static String memory(long needed, Decision decision) {

@@ -47,6 +47,9 @@ final class Goals {
             "dependency",
             Set.of("build-classpath", "display-ancestors", "list", "list-repositories", "tree"));
 
+    /** Most plugins with a goal {@code run} start an application that stays open. */
+    private static final Set<String> PLUGINS_THAT_RUN_AND_END = Set.of("antrun", "invoker", "rewrite");
+
     private static final Set<String> TEST_PHASES = Set.of(
             "test",
             "prepare-package",
@@ -76,7 +79,10 @@ final class Goals {
 
     /** Whether the build is a development mode, which stays open for hours. */
     static boolean longRunning(List<String> goals) {
-        return goals.stream().map(Goals::withoutExecution).anyMatch(goal -> goal.endsWith(":dev") || goal.endsWith(":run"));
+        return goals.stream()
+                .filter(goal -> !isPhase(goal))
+                .anyMatch(goal -> name(goal).equals("dev")
+                        || name(goal).equals("run") && !PLUGINS_THAT_RUN_AND_END.contains(prefix(goal)));
     }
 
     static boolean runTests(List<String> goals) {

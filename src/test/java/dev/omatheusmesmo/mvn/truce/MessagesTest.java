@@ -28,8 +28,38 @@ class MessagesTest {
         assertTrue(waiting(500, 0).contains("500 MB is free, other programs use the rest."), waiting(500, 0));
     }
 
+    @Test
+    void namesTheProcessThatHoldsTheDirectory() {
+        Ticket holder = ticket().started(Instant.now().minusSeconds(250));
+
+        String text = messages(new Gate.Waiting(
+                ticket(),
+                new Decision(Decision.Outcome.WAIT_FOR_DIRECTORY, 500, 0),
+                List.of(holder),
+                Duration.ZERO,
+                true,
+                Optional.empty()));
+
+        assertTrue(text.contains("the same directory, running now: shop with pid 1 for 4 min 10 s."), text);
+        assertTrue(text.contains("reason=directory holder_pid=1 "), text);
+    }
+
     private static String waiting(long free, long reserve) {
-        Ticket ticket = new Ticket(
+        return messages(new Gate.Waiting(
+                ticket(),
+                new Decision(Decision.Outcome.WAIT_FOR_MEMORY, free, reserve),
+                List.of(),
+                Duration.ZERO,
+                true,
+                Optional.empty()));
+    }
+
+    private static String messages(Gate.Waiting waiting) {
+        return new Messages(true, TruceConfig.defaults()).waiting(waiting);
+    }
+
+    private static Ticket ticket() {
+        return new Ticket(
                 1,
                 0,
                 "kind",
@@ -44,13 +74,5 @@ class MessagesTest {
                 Set.of(),
                 false,
                 false);
-        return new Messages(true, TruceConfig.defaults())
-                .waiting(new Gate.Waiting(
-                        ticket,
-                        new Decision(Decision.Outcome.WAIT_FOR_MEMORY, free, reserve),
-                        List.of(),
-                        Duration.ZERO,
-                        true,
-                        Optional.empty()));
     }
 }

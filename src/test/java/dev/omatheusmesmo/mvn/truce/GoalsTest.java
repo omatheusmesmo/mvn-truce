@@ -20,6 +20,10 @@ class GoalsTest {
         "io.quarkus.platform:quarkus-maven-plugin:3.33.1:dev, false, true",
         "spring-boot:run@local, false, true",
         "clean quarkus:dev, true, true",
+        "antrun:run, false, false",
+        "antrun:run@report, false, false",
+        "org.openrewrite.maven:rewrite-maven-plugin:6.24.0:run, false, false",
+        "invoker:run, false, false",
         "dependency:tree, false, false",
         "validate, false, false"
     })
