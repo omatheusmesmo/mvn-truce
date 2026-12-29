@@ -22,6 +22,10 @@ final class Goals {
             "shade",
             "assembly");
 
+    /** Goals of plugins that also have goals which stay open. */
+    private static final Set<String> WRITING_GOALS =
+            Set.of("quarkus:build", "quarkus:generate-code", "spring-boot:repackage");
+
     /**
      * Goals that show something about the project and write nothing to it. Only the ones that are known to be small
      * belong here, because they do not wait for memory.
@@ -47,11 +51,18 @@ final class Goals {
             "dependency",
             Set.of("build-classpath", "display-ancestors", "list", "list-repositories", "tree"));
 
+    private static final Set<String> LONG_RUNNING_GOALS = Set.of("dev", "remote-dev", "run", "test-run");
+
     /** Most plugins with a goal {@code run} start an application that stays open. */
     private static final Set<String> PLUGINS_THAT_RUN_AND_END = Set.of("antrun", "invoker", "rewrite");
 
     private static final Set<String> TEST_PHASES = Set.of(
             "test",
+            "unit-test",
+            "ready",
+            "build",
+            "each",
+            "all",
             "prepare-package",
             "package",
             "pre-integration-test",
@@ -66,7 +77,10 @@ final class Goals {
 
     static boolean writeOutput(List<String> goals) {
         return goals.stream()
-                .anyMatch(goal -> isPhase(goal) ? !goal.equals("validate") : WRITING_PLUGINS.contains(prefix(goal)));
+                .anyMatch(goal -> isPhase(goal)
+                        ? !goal.equals("validate")
+                        : WRITING_PLUGINS.contains(prefix(goal))
+                                || WRITING_GOALS.contains(prefix(goal) + ":" + name(goal)));
     }
 
     /** Whether the build only shows something, so it needs neither memory worth waiting for nor a directory. */
@@ -81,16 +95,22 @@ final class Goals {
     static boolean longRunning(List<String> goals) {
         return goals.stream()
                 .filter(goal -> !isPhase(goal))
-                .anyMatch(goal -> name(goal).equals("dev")
-                        || name(goal).equals("run") && !PLUGINS_THAT_RUN_AND_END.contains(prefix(goal)));
+                .anyMatch(goal -> prefix(goal).equals("quarkus") && name(goal).equals("test")
+                        || LONG_RUNNING_GOALS.contains(name(goal)) && !PLUGINS_THAT_RUN_AND_END.contains(prefix(goal)));
     }
 
     static boolean runTests(List<String> goals) {
         return goals.stream()
                 .map(Goals::withoutExecution)
+                .map(goal -> isPhase(goal) ? goal.substring(goal.indexOf(':') + 1) : goal)
                 .anyMatch(goal -> TEST_PHASES.contains(goal)
                         || goal.endsWith(":test")
                         || goal.endsWith(":integration-test"));
+    }
+
+    /** The same for the short and the full form of a goal, which people and scripts use for one build. */
+    static String withoutVersion(String goal) {
+        return isPhase(goal) ? goal : prefix(goal) + goal.substring(withoutExecution(goal).lastIndexOf(':'));
     }
 
     /** The short name of a plugin, such as {@code compiler} for {@code maven-compiler-plugin}. */
@@ -98,14 +118,15 @@ final class Goals {
         return plugin.replaceAll("^maven-|-maven-plugin$|-plugin$", "");
     }
 
+    /** Maven 4 also has {@code before:} and {@code after:} a phase. */
     private static boolean isPhase(String goal) {
-        return !goal.contains(":");
+        return !goal.contains(":") || goal.startsWith("before:") || goal.startsWith("after:");
     }
 
     /** A goal is {@code prefix:goal} or {@code groupId:artifactId[:version]:goal}. */
     private static String prefix(String goal) {
-        String[] parts = goal.split(":");
-        return parts.length == 2 ? parts[0] : shortName(parts[1]);
+        String[] parts = goal.split(":", -1);
+        return parts.length <= 2 ? parts[0] : shortName(parts[1]);
     }
 
     private static String name(String goal) {

@@ -5,6 +5,7 @@ import java.io.FileDescriptor;
 import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.PrintStream;
+import java.nio.file.Path;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
@@ -88,7 +89,7 @@ public class TruceLifecycleParticipant extends AbstractMavenLifecycleParticipant
         }
         AdmittedBuild admitted = truce.get()
                 .enter(new Truce.Work(
-                        BuildKind.of(session.getTopLevelProject(), request, goals),
+                        BuildKind.of(session, goals),
                         session.getTopLevelProject().getArtifactId(),
                         Workplace.of(root.toPath()),
                         writes ? directories(session.getProjects()) : Set.of()));
@@ -124,10 +125,17 @@ public class TruceLifecycleParticipant extends AbstractMavenLifecycleParticipant
                 : session.getGoals();
     }
 
-    /** Only the modules of this build, so builds of different modules of one project can run together. */
+    /**
+     * Only the modules of this build, so builds of different modules of one project can run together. Maven makes up a
+     * project without a directory where there is no {@code pom.xml}.
+     */
     private static Set<String> directories(List<MavenProject> projects) {
         return projects.stream()
-                .map(project -> Workplace.realPath(project.getBasedir().toPath()).toString())
+                .map(MavenProject::getBasedir)
+                .filter(Objects::nonNull)
+                .map(File::toPath)
+                .map(Workplace::realPath)
+                .map(Path::toString)
                 .collect(Collectors.toUnmodifiableSet());
     }
 

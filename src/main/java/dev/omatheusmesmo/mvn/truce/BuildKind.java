@@ -1,12 +1,16 @@
 package dev.omatheusmesmo.mvn.truce;
 
+import java.lang.management.ManagementFactory;
 import java.nio.charset.StandardCharsets;
+import java.util.Collection;
 import java.util.List;
-import java.util.Properties;
+import java.util.Optional;
 import java.util.TreeSet;
 import java.util.UUID;
+import java.util.stream.Collectors;
 
 import org.apache.maven.execution.MavenExecutionRequest;
+import org.apache.maven.execution.MavenSession;
 import org.apache.maven.project.MavenProject;
 
 /**
@@ -18,46 +22,72 @@ import org.apache.maven.project.MavenProject;
  */
 record BuildKind(String project, String description, boolean runsTests, boolean longRunning) {
 
+    private static final int LISTED_MODULES = 10;
+
     /** The same for two builds of one kind, and safe as the name of a file. */
     String key() {
         return UUID.nameUUIDFromBytes((project + "\n" + description).getBytes(StandardCharsets.UTF_8)).toString();
     }
 
-    static BuildKind of(MavenProject project, MavenExecutionRequest request, List<String> goals) {
-        String tests = tests(request.getUserProperties());
-        String description = "goals=" + goals
-                + " projects=" + sorted(request.getSelectedProjects())
-                + " also=" + request.getMakeBehavior()
-                + " profiles=" + profiles(project, request)
+    static BuildKind of(MavenSession session, List<String> goals) {
+        return of(session, goals, ManagementFactory.getRuntimeMXBean().getInputArguments());
+    }
+
+    /**
+     * Uses what Maven made of the command line, not the words on it: the modules that it builds and the profiles that
+     * are active. So {@code -pl}, {@code -am}, {@code -rf} and {@code -r} need no rules here, and neither do settings
+     * and profiles.
+     *
+     * @param jvmArguments the ones of the JVM of Maven
+     */
+    static BuildKind of(MavenSession session, List<String> goals, List<String> jvmArguments) {
+        MavenExecutionRequest request = session.getRequest();
+        List<MavenProject> projects = session.getProjects();
+        String tests = MemoryProperties.tests(
+                request.getUserProperties(), projects.stream().map(MavenProject::getProperties).toList());
+        String description = "goals=" + goals.stream().map(Goals::withoutVersion).toList()
+                + " modules=" + modules(session)
+                + " profiles=" + profiles(projects)
                 + " threads=" + request.getDegreeOfConcurrency()
-                + " tests=" + tests;
+                + " tests=" + tests
+                + " maven=[" + MemoryProperties.jvmOptions(jvmArguments) + "] "
+                + MemoryProperties.describe(request.getUserProperties());
+        MavenProject root = root(session);
         return new BuildKind(
-                project.getGroupId() + ":" + project.getArtifactId(),
+                root.getGroupId() + ":" + root.getArtifactId(),
                 description,
-                !tests.equals("none") && Goals.runTests(goals),
+                !tests.equals(MemoryProperties.NO_TESTS) && Goals.runTests(goals),
                 Goals.longRunning(goals));
     }
 
-    /** Also the ones that a property, a file or the JDK activates, in the project or one of its parents. */
-    private static TreeSet<String> profiles(MavenProject project, MavenExecutionRequest request) {
-        TreeSet<String> profiles = sorted(request.getActiveProfiles());
-        project.getInjectedProfileIds().values().forEach(profiles::addAll);
-        return profiles;
+    /** The project that Maven was started for. With {@code -pl} it may not be part of the build. */
+    private static MavenProject root(MavenSession session) {
+        return allProjects(session).stream()
+                .filter(MavenProject::isExecutionRoot)
+                .findFirst()
+                .orElseGet(session::getTopLevelProject);
     }
 
-    private static String tests(Properties properties) {
-        if (enabled(properties, "skipTests") || enabled(properties, "maven.test.skip")) {
-            return "none";
+    private static String modules(MavenSession session) {
+        TreeSet<String> built = session.getProjects().stream()
+                .map(MavenProject::getArtifactId)
+                .collect(Collectors.toCollection(TreeSet::new));
+        boolean withoutModules = !session.getRequest().isRecursive() && !root(session).getModules().isEmpty();
+        if (session.getProjects().size() == allProjects(session).size() && !withoutModules) {
+            return "all";
         }
-        return properties.containsKey("test") || properties.containsKey("it.test") ? "some" : "all";
+        return built.size() <= LISTED_MODULES ? built.toString() : built.size() + " " + MemoryProperties.hash(built);
     }
 
-    private static boolean enabled(Properties properties, String name) {
-        String value = properties.getProperty(name);
-        return value != null && !value.equalsIgnoreCase("false");
+    private static List<MavenProject> allProjects(MavenSession session) {
+        return Optional.ofNullable(session.getAllProjects()).orElseGet(session::getProjects);
     }
 
-    private static TreeSet<String> sorted(List<String> values) {
-        return values == null ? new TreeSet<>() : new TreeSet<>(values);
+    /** Also the ones that a property, a file, the settings or the JDK activates, and the ones of parents. */
+    private static TreeSet<String> profiles(List<MavenProject> projects) {
+        return projects.stream()
+                .flatMap(project -> project.getInjectedProfileIds().values().stream())
+                .flatMap(Collection::stream)
+                .collect(Collectors.toCollection(TreeSet::new));
     }
 }

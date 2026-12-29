@@ -25,11 +25,30 @@ class GoalsTest {
         "org.openrewrite.maven:rewrite-maven-plugin:6.24.0:run, false, false",
         "invoker:run, false, false",
         "dependency:tree, false, false",
+        "quarkus:test, false, true",
+        "quarkus:build, true, false",
+        "before:package, true, false",
+        "compiler:, true, false",
+        ":, false, false",
         "validate, false, false"
     })
     void tellsWhichBuildsWriteAndWhichStayOpen(String goals, boolean writes, boolean longRunning) {
         assertEquals(writes, Goals.writeOutput(List.of(goals.split(" "))));
         assertEquals(longRunning, Goals.longRunning(List.of(goals.split(" "))));
+    }
+
+    @ParameterizedTest
+    @CsvSource({
+        "verify, verify",
+        "after:verify, after:verify",
+        "surefire:test, surefire:test",
+        "surefire:test@unit, surefire:test@unit",
+        "org.apache.maven.plugins:maven-surefire-plugin:test, surefire:test",
+        "org.apache.maven.plugins:maven-surefire-plugin:3.6.1:test, surefire:test",
+        "org.apache.maven.plugins:maven-surefire-plugin:3.6.1:test@a:b, surefire:test@a:b"
+    })
+    void allFormsOfAGoalAreTheSame(String goal, String expected) {
+        assertEquals(expected, Goals.withoutVersion(goal));
     }
 
     @ParameterizedTest
