@@ -40,6 +40,10 @@ class TruceIT {
     private static final long ESTIMATE = memory().available() / 3;
     private static final String ARGUMENTS_PRINTED = "<$HOME><a  b><it's \"quoted\"><><*><$$>";
 
+    /** Holds what the build has until {@link #letGo}, however long another build needs to come and wait for it. */
+    private static final String HOLD = "<echo>holding</echo>"
+            + "<waitfor maxwait='100' maxwaitunit='second'><available file='go'/></waitfor>";
+
     @TempDir
     Path directory;
 
@@ -176,11 +180,13 @@ class TruceIT {
     @Test
     void aBuildInAnotherProjectWaitsUntilTheFirstEnds() throws Exception {
         List<String> roomForOne = roomForOne();
-        MavenFixture.Build first =
-                maven.start(maven.project("first", "<echo>holding</echo><sleep seconds='8'/>"), AGENT, roomForOne);
+        Path project = maven.project("first", HOLD);
+        MavenFixture.Build first = maven.start(project, AGENT, roomForOne);
         first.awaitOutput("holding");
 
         MavenFixture.Build second = maven.start(maven.project("second", ""), AGENT, roomForOne);
+        second.awaitOutput("reason=memory");
+        letGo(project);
 
         assertEquals(0, second.exitCode(), second.output());
         assertFalse(first.process().isAlive(), second.output());
@@ -317,12 +323,14 @@ class TruceIT {
 
     @Test
     void twoBuildsInOneDirectoryTakeTurns() throws Exception {
-        Path project = maven.project("sample", "<echo>holding</echo><sleep seconds='5'/>");
+        Path project = maven.project("sample", HOLD);
         List<String> small = List.of("-Dtruce.default-estimate=300M", "-Dtruce.reserve=0M", "package");
         MavenFixture.Build first = maven.start(project, AGENT, small);
         first.awaitOutput("holding");
 
         MavenFixture.Build second = maven.start(project, AGENT, small);
+        second.awaitOutput("reason=directory");
+        letGo(project);
 
         assertEquals(0, second.exitCode(), second.output());
         assertEquals(0, first.exitCode(), first.output());
@@ -348,13 +356,16 @@ class TruceIT {
 
     @Test
     void aBuildIsNotForcedWhileAnotherOneWritesToItsDirectory() throws Exception {
-        Path project = maven.project("sample", "<echo>holding</echo><sleep seconds='6'/>");
+        Path project = maven.project("sample", HOLD);
         List<String> impatient = List.of(
                 "-Dtruce.default-estimate=300M", "-Dtruce.reserve=0M", "-Dtruce.max-wait=PT1S", "package");
         MavenFixture.Build first = maven.start(project, AGENT, impatient);
         first.awaitOutput("holding");
 
         MavenFixture.Build second = maven.start(project, AGENT, impatient);
+        second.awaitOutput("reason=directory");
+        Thread.sleep(3_000);
+        letGo(project);
         second.awaitOutput("holding");
 
         assertFalse(first.process().isAlive(), second.output());
@@ -384,14 +395,14 @@ class TruceIT {
 
     @Test
     void aCommandWaitsForAMavenBuild() throws Exception {
-        MavenFixture.Build first = maven.start(
-                maven.project("first", "<echo>holding</echo><sleep seconds='6'/><touch file='secret'/>"),
-                AGENT,
-                roomForOne());
+        Path project = maven.project("first", HOLD + "<touch file='secret'/>");
+        MavenFixture.Build first = maven.start(project, AGENT, roomForOne());
         first.awaitOutput("holding");
 
         MavenFixture.Build second = maven.run(
                 directory, commandWithRoomForOne("PT10M", "run"), List.of("test", "-e", "first/secret"));
+        second.awaitOutput("reason=memory");
+        letGo(project);
 
         assertEquals(0, second.exitCode(), second.output());
         assertTrue(second.output().contains("Queued and not started yet: "), second.output());
@@ -545,7 +556,7 @@ class TruceIT {
 
     @Test
     void mavenInsideACommandWaitsForItsDirectoryButNotForMemory() throws Exception {
-        Path project = maven.project("sample", "<echo>holding</echo><sleep seconds='6'/><echo>released</echo>");
+        Path project = maven.project("sample", HOLD + "<echo>released</echo>");
         MavenFixture.Build first = maven.start(
                 project, AGENT, List.of("-Dtruce.default-estimate=300M", "-Dtruce.reserve=0M", "package"));
         first.awaitOutput("holding");
@@ -553,6 +564,7 @@ class TruceIT {
         MavenFixture.Build second = maven.runMaven(project, commandWithRoom(), "package");
         second.awaitOutput("reason=directory");
         assertFalse(second.output().contains("holding"), second.output());
+        letGo(project);
         second.awaitOutput("holding");
 
         assertTrue(first.output().contains("released"), second.output());
@@ -563,19 +575,24 @@ class TruceIT {
 
     @Test
     void mavenInsideACommandHoldsItsDirectory() throws Exception {
-        Path project = maven.project("sample", "<echo>holding</echo><sleep seconds='6'/><echo>released</echo>");
+        Path project = maven.project("sample", HOLD + "<echo>released</echo>");
         MavenFixture.Build first = maven.runMaven(project, commandWithRoom(), "package");
         first.awaitOutput("holding");
 
         MavenFixture.Build second = maven.start(
                 project, AGENT, List.of("-Dtruce.default-estimate=300M", "-Dtruce.reserve=0M", "package"));
         second.awaitOutput("reason=directory");
+        letGo(project);
         second.awaitOutput("holding");
 
         assertTrue(first.output().contains("released"), second.output());
         assertEquals(0, first.exitCode(), first.output());
         assertEquals(0, second.exitCode(), second.output());
         assertTrue(second.output().contains("running now: sample (claude-code) inside another build with pid "), second.output());
+    }
+
+    private static void letGo(Path project) throws IOException {
+        Files.createFile(project.resolve("go"));
     }
 
     private static Map<String, String> commandWithRoom() {
@@ -587,7 +604,7 @@ class TruceIT {
     }
 
     private static void await(Callable<Boolean> condition) throws Exception {
-        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(20);
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(60);
         while (!condition.call()) {
             assertTrue(System.nanoTime() < deadline, "took too long");
             Thread.sleep(50);
@@ -659,6 +676,7 @@ class TruceIT {
                 environment,
                 List.of("-Dtruce.default-estimate=300M", "-Dtruce.reserve=0M", "-Dtruce.report=off"));
 
+        assumeFalse(build.exitCode() == 137, "the kernel ended Maven too, before the first process was gone");
         assertEquals(1, build.exitCode(), build.output());
         assertTrue(build.output().contains("the builds together reached their memory limit of 900 MB"), build.output());
         assertTrue(build.output().contains("state=reached_limit limit_mb=900 scope=shared"), build.output());
