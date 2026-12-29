@@ -161,13 +161,21 @@ final class Gate {
             }
         }
 
-        /** Without the process that blocks the queue, unless it runs a build: its own turn never comes. */
         private List<Ticket> others() throws IOException {
             return store.alive().stream()
                     .filter(other -> !other.id().equals(ticket.id()))
-                    .filter(other -> other.running()
-                            || locked.filter(lock -> lock.heldBy(other.pid())).isEmpty())
+                    .filter(other -> other.running() || takesPart(other))
                     .toList();
+        }
+
+        /**
+         * Nobody waits behind a build that cannot start: one that is suspended, for example with Ctrl-Z, or the one
+         * that blocks the queue. A suspended build that runs is another matter, since it keeps its directories and
+         * memory.
+         */
+        private boolean takesPart(Ticket waiting) {
+            return !ProcessTable.suspended(waiting.pid())
+                    && locked.filter(lock -> lock.heldBy(waiting.pid())).isEmpty();
         }
 
         private Duration waited() {

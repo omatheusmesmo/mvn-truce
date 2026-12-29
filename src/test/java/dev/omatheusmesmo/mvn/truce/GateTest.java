@@ -30,6 +30,7 @@ class GateTest {
 
     private static final MemorySnapshot ROOM = new MemorySnapshot(16_000, 10_000);
     private static final MemorySnapshot NO_ROOM = new MemorySnapshot(16_000, 100);
+    private static final MemorySnapshot ROOM_FOR_ONE = new MemorySnapshot(16_000, 4_000);
     private static final Duration MAX_WAIT = Duration.ofMillis(300);
     private static final Instant ARRIVED = Instant.parse("2026-12-28T12:00:00Z");
 
@@ -205,6 +206,41 @@ class GateTest {
                             }));
 
             assertEquals(Gate.Result.FORCED, passage.result());
+        }
+    }
+
+    @Test
+    void aSuspendedBuildHoldsNobodyBackUntilItContinues() throws Exception {
+        store.save(ticketOf(other.toHandle()));
+        Ticket later = in("/work/later", ProcessHandle.current(), ARRIVED.plusSeconds(1));
+        signal("STOP");
+
+        Gate.Passage passage =
+                assertTimeoutPreemptively(Duration.ofSeconds(20), () -> enter(later, () -> NO_ROOM, "run"));
+
+        assertEquals(Gate.Result.FORCED, passage.result());
+        store.remove(later);
+        signal("CONT");
+        assertEquals(Gate.Result.REFUSED, enter(later, () -> ROOM_FOR_ONE, "fail").result());
+        signal("STOP");
+        assertEquals(Gate.Result.ADMITTED, enter(later, () -> ROOM_FOR_ONE, "fail").result());
+    }
+
+    @Test
+    void aSuspendedBuildThatRunsKeepsItsDirectory() throws Exception {
+        store.save(inSharedDirectory(other.toHandle()).started(ARRIVED));
+        signal("STOP");
+
+        assertEquals(
+                Gate.Result.REFUSED,
+                enter(inSharedDirectory(ProcessHandle.current()), () -> ROOM, "fail").result());
+    }
+
+    private void signal(String name) throws IOException, InterruptedException {
+        new ProcessBuilder("kill", "-" + name, Long.toString(other.pid())).start().waitFor();
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
+        while (ProcessTable.suspended(other.pid()) != name.equals("STOP") && System.nanoTime() < deadline) {
+            Thread.sleep(5);
         }
     }
 
