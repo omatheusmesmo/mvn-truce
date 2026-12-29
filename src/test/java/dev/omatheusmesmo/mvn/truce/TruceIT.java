@@ -524,6 +524,21 @@ class TruceIT {
     }
 
     @Test
+    void aProcessThatStaysAfterTheBuildIsLeftAlone() throws Exception {
+        Path project = maven.project("sample", "<echo>built</echo>");
+        MavenFixture.Build server = maven.startServer(project, List.of("package", "-Dtruce.report=on"));
+        server.awaitOutput("served with exit code");
+
+        assertTrue(server.output().contains("served with exit code 0"), server.output());
+        assertTrue(server.output().contains("built"), server.output());
+        assertFalse(server.output().contains(Messages.PREFIX), server.output());
+        assertFalse(Files.exists(maven.truceHome().resolve("builds")));
+        assertEquals(
+                Files.readString(Path.of("/proc/self/oom_score_adj")),
+                Files.readString(Path.of("/proc/" + server.process().pid() + "/oom_score_adj")));
+    }
+
+    @Test
     void theKernelEndsATestJvmBeforeTheDesktop() throws Exception {
         Path project = maven.projectWithTest("sample", "Files.copy(Path.of(\"/proc/self/oom_score_adj\"), Path.of(\"score\"));"
                 + "Files.writeString(Path.of(\"pid\"), Long.toString(ProcessHandle.current().pid()));");

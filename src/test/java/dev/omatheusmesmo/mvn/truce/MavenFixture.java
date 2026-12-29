@@ -1,12 +1,15 @@
 package dev.omatheusmesmo.mvn.truce;
 
+import java.io.File;
 import java.io.IOException;
+import java.net.URI;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.TimeUnit;
+import java.util.stream.Stream;
 
 /**
  * Projects built by real Maven processes that share one home, like the terminals of one user. The environment starts
@@ -184,6 +187,30 @@ final class MavenFixture implements AutoCloseable {
         command.addAll(arguments);
         command.addAll(List.of("--quiet", "help:evaluate", "-Dexpression=project.version", "-DforceStdout"));
         return launch(project, environment, command, Files.createTempFile(directory, "errors", ".log"));
+    }
+
+    /** Runs Maven in a process that stays, like the server of an IDE. */
+    Build startServer(Path project, List<String> arguments) throws IOException {
+        Path maven = Path.of(required("it.maven.home"));
+        Path classworlds;
+        try (Stream<Path> boot = Files.list(maven.resolve("boot"))) {
+            classworlds = boot.filter(file -> file.toString().endsWith(".jar")).findFirst().orElseThrow();
+        }
+        List<String> command = new ArrayList<>(List.of(
+                Path.of(System.getProperty("java.home"), "bin/java").toString(),
+                "-cp",
+                Path.of(URI.create(MavenServer.class.getProtectionDomain().getCodeSource().getLocation().toString()))
+                        + File.pathSeparator + classworlds,
+                "-Dclassworlds.conf=" + maven.resolve("bin/m2.conf"),
+                "-Dmaven.home=" + maven,
+                "-Dlibrary.jansi.path=" + maven.resolve("lib/jansi-native"),
+                "-Dmaven.mainClass=org.apache.maven.cling.MavenCling",
+                "-Dmaven.multiModuleProjectDirectory=" + project,
+                "-Duser.home=" + home,
+                MavenServer.class.getName()));
+        command.addAll(command().subList(1, command().size()));
+        command.addAll(arguments);
+        return launch(project, Map.of(), command);
     }
 
     /** Runs a command through the jar alone, as somebody without Maven would. */

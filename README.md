@@ -181,7 +181,7 @@ Sizes are written as `4G`, `4GB` or `800M`, and times as `90s`, `10m`, `1h` or `
 - A command that stays open, such as `npm run dev`, counts as a build that will end. Run it without `mvn-truce`.
 - When a command is the only process in its group and the kernel ends it, the reason is gone with the group. The message then names both possible reasons.
 - Ctrl-C reaches the command twice: from the terminal and, right after, as a SIGTERM.
-- The Maven daemon (`mvnd`) is not tested, and gets no limit.
+- Only a process that ends with its build takes part. `mvn-truce` does nothing in the Maven servers of IntelliJ IDEA, Eclipse and VS Code, in the Maven daemon (`mvnd`) and in the Maven shell (`mvnsh`), so builds in them do not wait.
 
 ## License
 

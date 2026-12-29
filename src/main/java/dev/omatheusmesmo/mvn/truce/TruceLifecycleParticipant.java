@@ -69,6 +69,10 @@ public class TruceLifecycleParticipant extends AbstractMavenLifecycleParticipant
     }
 
     private void enter(MavenSession session) throws IOException, InterruptedException, Truce.NotStartedException {
+        if (!MavenProcess.endsWithTheBuild(System.getProperties())) {
+            LOGGER.debug("mvn-truce is off, because Maven was not started by one of its own launchers");
+            return;
+        }
         List<String> goals = goals(session);
         if (Goals.light(goals)) {
             LOGGER.debug("mvn-truce does nothing for goals that only show something");
@@ -93,7 +97,7 @@ public class TruceLifecycleParticipant extends AbstractMavenLifecycleParticipant
             return;
         }
         new OutOfMemoryOrder().raise();
-        Optional<MemoryLimit> limit = insideDaemon() ? Optional.empty() : truce.get().limit();
+        Optional<MemoryLimit> limit = truce.get().limit();
         if (limit.isPresent()) {
             admitted.watch(limit.get().join(ProcessHandle.current().pid()));
         }
@@ -111,11 +115,6 @@ public class TruceLifecycleParticipant extends AbstractMavenLifecycleParticipant
         } catch (IOException | RuntimeException e) {
             LOGGER.debug("mvn-truce could not remove the ticket of this build", e);
         }
-    }
-
-    /** The Maven daemon serves many builds, so a limit made for one of them would stay for all. */
-    private static boolean insideDaemon() {
-        return System.getProperty("mvnd.home") != null;
     }
 
     private static List<String> goals(MavenSession session) {
