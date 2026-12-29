@@ -119,11 +119,15 @@ final class MavenFixture implements AutoCloseable {
         List<String> command = new ArrayList<>(wrapper);
         command.addAll(command());
         command.addAll(arguments);
-        command.add("validate");
+        command.add("compile");
         return launch(project, environment, command);
     }
 
-    /** What a script gets from {@code VERSION=$(mvn -q help:evaluate ...)}, with the messages apart. */
+    /**
+     * What a script gets from {@code VERSION=$(mvn -q help:evaluate ...)}, with the messages apart.
+     *
+     * @param arguments more goals and options, which come first
+     */
     Build evaluateVersion(Path project, Map<String, String> environment, List<String> arguments) throws IOException {
         List<String> command = new ArrayList<>(command());
         command.addAll(arguments);

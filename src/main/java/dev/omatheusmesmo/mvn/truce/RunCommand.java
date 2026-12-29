@@ -145,8 +145,11 @@ final class RunCommand {
         String place = git.map(GitRepository::common).orElse(root).toString();
         String relative = git.map(GitRepository::top).orElse(root).relativize(directory).toString();
         BuildKind kind = new BuildKind(
-                place + ":" + name(command), "directory=" + relative + " command=" + fingerprint(command), false);
-        return new Truce.Work(kind, name(command), Workplace.of(root), Set.of(), false);
+                place + ":" + name(command),
+                "directory=" + relative + " command=" + fingerprint(command),
+                false,
+                false);
+        return new Truce.Work(kind, name(command), Workplace.of(root), Set.of());
     }
 
     /** The nearest directory with settings for Maven, or else the one of the Git repository. */

@@ -1,6 +1,7 @@
 package dev.omatheusmesmo.mvn.truce;
 
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 
 /** What the goals of a command line tell before any of them runs. */
@@ -21,6 +22,31 @@ final class Goals {
             "shade",
             "assembly");
 
+    /**
+     * Goals that show something about the project and write nothing to it. Only the ones that are known to be small
+     * belong here, because they do not wait for memory.
+     */
+    private static final Map<String, Set<String>> LIGHT_GOALS = Map.of(
+            "help",
+            Set.of(
+                    "active-profiles",
+                    "all-profiles",
+                    "describe",
+                    "effective-pom",
+                    "effective-settings",
+                    "evaluate",
+                    "help",
+                    "system"),
+            "versions",
+            Set.of(
+                    "display-dependency-updates",
+                    "display-extension-updates",
+                    "display-parent-updates",
+                    "display-plugin-updates",
+                    "display-property-updates"),
+            "dependency",
+            Set.of("build-classpath", "display-ancestors", "list", "list-repositories", "tree"));
+
     private static final Set<String> TEST_PHASES = Set.of(
             "test",
             "prepare-package",
@@ -38,6 +64,14 @@ final class Goals {
     static boolean writeOutput(List<String> goals) {
         return goals.stream()
                 .anyMatch(goal -> isPhase(goal) ? !goal.equals("validate") : WRITING_PLUGINS.contains(prefix(goal)));
+    }
+
+    /** Whether the build only shows something, so it needs neither memory worth waiting for nor a directory. */
+    static boolean light(List<String> goals) {
+        return goals.stream()
+                .allMatch(goal -> isPhase(goal)
+                        ? goal.equals("validate")
+                        : LIGHT_GOALS.getOrDefault(prefix(goal), Set.of()).contains(name(goal)));
     }
 
     /** Whether the build is a development mode, which stays open for hours. */
@@ -66,6 +100,11 @@ final class Goals {
     private static String prefix(String goal) {
         String[] parts = goal.split(":");
         return parts.length == 2 ? parts[0] : shortName(parts[1]);
+    }
+
+    private static String name(String goal) {
+        String full = withoutExecution(goal);
+        return full.substring(full.lastIndexOf(':') + 1);
     }
 
     private static String withoutExecution(String goal) {

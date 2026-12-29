@@ -69,10 +69,14 @@ public class TruceLifecycleParticipant extends AbstractMavenLifecycleParticipant
     }
 
     private void enter(MavenSession session) throws IOException, InterruptedException, Truce.NotStartedException {
+        List<String> goals = goals(session);
+        if (Goals.light(goals)) {
+            LOGGER.debug("mvn-truce does nothing for goals that only show something");
+            return;
+        }
         MavenExecutionRequest request = session.getRequest();
         File root = root(request);
         Optional<Truce> truce = Truce.open(request.getUserProperties(), root.toPath(), LOG);
-        List<String> goals = goals(session);
         boolean writes = Goals.writeOutput(goals);
         if (truce.isEmpty() || truce.get().inside() && !writes) {
             LOGGER.debug("mvn-truce is off for this build, or another build that started this one has what it needs");
@@ -83,8 +87,7 @@ public class TruceLifecycleParticipant extends AbstractMavenLifecycleParticipant
                         BuildKind.of(session.getTopLevelProject(), request, goals),
                         session.getTopLevelProject().getArtifactId(),
                         Workplace.of(root.toPath()),
-                        writes ? directories(session.getProjects()) : Set.of(),
-                        Goals.longRunning(goals)));
+                        writes ? directories(session.getProjects()) : Set.of()));
         build = admitted;
         if (truce.get().inside()) {
             return;

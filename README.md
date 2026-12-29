@@ -9,7 +9,7 @@ Several builds at the same time, from terminals, worktrees or coding agents, can
 ## How it works
 
 1. After Maven has read the projects, and before any goal runs, the build writes a small file, its ticket, in `~/.m2/mvn-truce`. All builds of the user meet there, in any project or worktree.
-2. The build asks for the memory that recent builds of the same kind used. A new kind of build asks for the largest amount seen in the project among builds that also run, or skip, tests, or for 2 GB.
+2. The build asks for the memory that recent builds of the same kind used. A new kind of build asks for the largest amount seen in the project among builds that also run, or skip, tests, or for 2 GB. Development modes do not count for other builds.
 3. It starts when that amount is free. Free is what the system reports as available, less a reserve for everything else, less what the running builds are still expected to take.
 4. When it starts, it moves itself into the control group that all builds share, through the systemd of the user. That group has the memory limit.
 5. While it runs, its memory and the memory of every process it started are sampled once per second. The peak is remembered for the next time.
@@ -26,6 +26,7 @@ Other programs count too, because the decision uses the memory of the whole comp
 - A build that was killed gives its place back at once.
 - Maven started by another build, for example in a test, does not wait for it.
 - A build that needs more than the computer has starts when no other is running.
+- Goals that only show something, such as `validate`, `help:evaluate` or `dependency:tree`, do not wait, and `mvn-truce` does nothing for them.
 
 ## The shared limit
 
@@ -125,7 +126,7 @@ Then add it to `~/.m2/extensions.xml` for all projects (Maven 3.10 or later), or
 A person sees nothing from a build that did not have to wait, so silence is normal. To check that it works, run this in any project:
 
 ```shell
-mvn validate -Dtruce.report=on
+mvn initialize -Dtruce.report=on
 ```
 
 It ends with a line such as `[mvn-truce] Peak memory 180 MB.` The jar in `~/.m2/repository/dev/omatheusmesmo/mvn-truce/0.1.0-SNAPSHOT` shows the queue and the shared limit, which appears after the first build:

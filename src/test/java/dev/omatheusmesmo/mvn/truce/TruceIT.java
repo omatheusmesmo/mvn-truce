@@ -127,12 +127,22 @@ class TruceIT {
     @Test
     void theOutputOfAQuietBuildStaysCleanWhileItWaits() throws Exception {
         MavenFixture.Build build =
-                maven.evaluateVersion(maven.project("sample", ""), AGENT, noRoom("-Dtruce.max-wait=PT1S"));
+                maven.evaluateVersion(maven.project("sample", ""), AGENT, noRoom("-Dtruce.max-wait=PT1S", "compile"));
 
         assertEquals(0, build.exitCode(), build.errors());
         assertEquals("1.0.0", build.output());
         assertTrue(build.errors().contains("state=queued"), build.errors());
         assertTrue(build.errors().contains("state=started_without_room"), build.errors());
+    }
+
+    @Test
+    void aGoalThatOnlyShowsSomethingDoesNotWait() throws Exception {
+        MavenFixture.Build build = maven.evaluateVersion(maven.project("sample", ""), AGENT, noRoom());
+
+        assertEquals(0, build.exitCode(), build.errors());
+        assertEquals("1.0.0", build.output());
+        assertFalse(build.errors().contains(Messages.PREFIX), build.errors());
+        assertFalse(Files.exists(maven.truceHome().resolve("peaks")));
     }
 
     @Test
@@ -242,7 +252,7 @@ class TruceIT {
                 .map(argument -> "<arg value='" + argument + "'/>")
                 .collect(Collectors.joining());
         Path outer = maven.project("outer", "<exec executable='" + MavenFixture.command().get(0) + "' dir='" + inner
-                + "' failonerror='true'>" + command + "<arg value='validate'/></exec>");
+                + "' failonerror='true'>" + command + "<arg value='compile'/></exec>");
 
         MavenFixture.Build build = maven.start(outer, PERSON, arguments);
 

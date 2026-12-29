@@ -24,7 +24,10 @@ final class PeakHistory {
         this.directory = home.resolve("peaks");
     }
 
-    /** Uses the same kind of build when it is known, or else the largest build of the project that also runs, or skips, tests. */
+    /**
+     * Uses the same kind of build when it is known, or else the largest build of the project that also runs, or skips,
+     * tests. Development modes count only for themselves.
+     */
     OptionalLong estimate(BuildKind kind) throws IOException {
         OptionalLong exact = peaks(PropertyFiles.read(file(kind))).max();
         if (exact.isPresent()) {
@@ -34,7 +37,8 @@ final class PeakHistory {
         for (Path file : PropertyFiles.list(directory)) {
             Properties properties = PropertyFiles.read(file);
             if (kind.project().equals(properties.getProperty("project"))
-                    && Boolean.toString(kind.runsTests()).equals(properties.getProperty("runs-tests"))) {
+                    && Boolean.toString(kind.runsTests()).equals(properties.getProperty("runs-tests"))
+                    && "false".equals(properties.getProperty("long-running"))) {
                 peaks(properties).max().ifPresent(others::add);
             }
         }
@@ -58,6 +62,7 @@ final class PeakHistory {
         properties.setProperty("project", kind.project());
         properties.setProperty("build", kind.description());
         properties.setProperty("runs-tests", Boolean.toString(kind.runsTests()));
+        properties.setProperty("long-running", Boolean.toString(kind.longRunning()));
         properties.setProperty("peaks-mb", recent.stream().map(String::valueOf).collect(Collectors.joining(",")));
         PropertyFiles.write(file(kind), properties);
     }

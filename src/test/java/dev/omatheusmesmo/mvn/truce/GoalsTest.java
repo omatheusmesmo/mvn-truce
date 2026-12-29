@@ -27,4 +27,22 @@ class GoalsTest {
         assertEquals(writes, Goals.writeOutput(List.of(goals.split(" "))));
         assertEquals(longRunning, Goals.longRunning(List.of(goals.split(" "))));
     }
+
+    @ParameterizedTest
+    @CsvSource({
+        "validate, true",
+        "help:evaluate, true",
+        "validate dependency:tree, true",
+        "org.codehaus.mojo:versions-maven-plugin:2.22.0:display-dependency-updates@here, true",
+        "org.apache.maven.plugins:maven-help-plugin:effective-pom, true",
+        "versions:set, false",
+        "dependency:analyze, false",
+        "dependency:tree package, false",
+        "initialize, false",
+        "rewrite:run, false",
+        "quarkus:dev, false"
+    })
+    void onlyKnownGoalsDoNotWaitForMemory(String goals, boolean light) {
+        assertEquals(light, Goals.light(List.of(goals.split(" "))));
+    }
 }

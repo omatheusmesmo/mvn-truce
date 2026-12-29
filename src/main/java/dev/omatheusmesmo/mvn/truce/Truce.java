@@ -109,7 +109,7 @@ final class Truce {
                 agent,
                 work.workplace(),
                 work.outputs(),
-                work.longRunning(),
+                work.kind().longRunning(),
                 inside);
         waiting = ticket;
         Gate gate = new Gate(
@@ -158,10 +158,9 @@ final class Truce {
     /**
      * What is about to start.
      *
-     * @param outputs     the directories that no other build may write to at the same time
-     * @param longRunning whether it is a development mode, which stays open for hours
+     * @param outputs the directories that no other build may write to at the same time
      */
-    record Work(BuildKind kind, String name, Workplace workplace, Set<String> outputs, boolean longRunning) {
+    record Work(BuildKind kind, String name, Workplace workplace, Set<String> outputs) {
     }
 
     interface Output {
