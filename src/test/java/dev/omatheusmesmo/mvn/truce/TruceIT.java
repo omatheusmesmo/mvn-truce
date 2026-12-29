@@ -12,6 +12,7 @@ import java.nio.charset.Charset;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardOpenOption;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
@@ -449,6 +450,23 @@ class TruceIT {
         assertEquals(0, second.exitCode(), second.output());
         assertEquals(1, learned("raised-mb").size());
         assertEquals(1, learned("peaks-mb").size(), "only the second build has a peak that is complete");
+    }
+
+    /** What a new version of the jar does to the commands that the old one started, even when a copy goes wrong. */
+    @Test
+    void aCommandEndsNormallyWhenTheJarIsReplaced() throws Exception {
+        Path jar = Files.copy(Path.of(System.getProperty("it.jar")), directory.resolve("installed.jar"));
+        MavenFixture.Build build = maven.jar(
+                jar, directory, AGENT, List.of("run", "--", "sh", "-c", "echo ready; while [ ! -e go ]; do sleep 0.1; done; exit 7"));
+        build.awaitOutput("ready");
+
+        Files.write(jar, new byte[(int) Files.size(jar)], StandardOpenOption.TRUNCATE_EXISTING);
+        Files.createFile(directory.resolve("go"));
+
+        assertEquals(7, build.exitCode(), build.output());
+        assertTrue(build.output().contains("[mvn-truce] There is no report after a problem: "), build.output());
+        assertFalse(build.output().contains("Exception in thread"), build.output());
+        assertEquals(List.of(), PropertyFiles.list(maven.truceHome().resolve("builds")));
     }
 
     private List<String> learned(String property) throws IOException {

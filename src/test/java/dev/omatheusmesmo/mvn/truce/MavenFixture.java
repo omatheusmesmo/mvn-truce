@@ -230,11 +230,15 @@ final class MavenFixture implements AutoCloseable {
     }
 
     Build jar(Path directory, Map<String, String> environment, List<String> arguments) throws IOException {
+        return jar(Path.of(required("it.jar")), directory, environment, arguments);
+    }
+
+    Build jar(Path jar, Path directory, Map<String, String> environment, List<String> arguments) throws IOException {
         List<String> command = new ArrayList<>(List.of(
                 Path.of(System.getProperty("java.home"), "bin/java").toString(),
                 "-Duser.home=" + home,
                 "-jar",
-                required("it.jar")));
+                jar.toString()));
         command.addAll(arguments);
         return launch(directory, environment, command);
     }

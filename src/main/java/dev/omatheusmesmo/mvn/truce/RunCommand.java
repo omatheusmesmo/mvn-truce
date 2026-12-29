@@ -20,6 +20,9 @@ import java.util.stream.Stream;
  * the memory limit and is not among the first that the kernel ends, so it can still tell what happened to the command.
  *
  * <p>Arguments can contain secrets, so nothing here stores or prints them.
+ *
+ * <p>Somebody can replace the jar while the command runs, and then classes that were not needed before are missing.
+ * That is why this also catches {@link LinkageError}: the command and its exit code go first.
  */
 final class RunCommand {
 
@@ -72,7 +75,7 @@ final class RunCommand {
         } catch (Truce.NotStartedException e) {
             ERRORS.warn(e.getMessage());
             return REFUSED;
-        } catch (IOException | RuntimeException e) {
+        } catch (IOException | RuntimeException | LinkageError e) {
             ERRORS.warn(Messages.off(e));
         }
         build.ifPresent(AdmittedBuild::measure);
@@ -100,14 +103,25 @@ final class RunCommand {
         }
         Optional<KillWatch> watch = Optional.empty();
         while (!child.ended(POLL_MILLIS)) {
-            if (watch.isEmpty() && limit.isPresent()) {
-                watch = limit.get().watch(child.pid());
-                Optional<KillWatch> found = watch;
-                build.ifPresent(admitted -> admitted.watch(found));
+            if (limit.isPresent()) {
+                watch = watch(watch, limit.get());
             }
-            watch.ifPresent(KillWatch::kills);
         }
         return child.exitCode().orElse(STOPPED);
+    }
+
+    /** Nothing that goes wrong here may end this process before the command. */
+    private Optional<KillWatch> watch(Optional<KillWatch> known, MemoryLimit limit) {
+        try {
+            Optional<KillWatch> watch = known.or(() -> limit.watch(child.pid()));
+            if (known.isEmpty()) {
+                build.ifPresent(admitted -> admitted.watch(watch));
+            }
+            watch.ifPresent(KillWatch::kills);
+            return watch;
+        } catch (RuntimeException | LinkageError e) {
+            return known;
+        }
     }
 
     /** Something that only the way into the group needs may be missing, or leave no space for long arguments. */
@@ -150,7 +164,7 @@ final class RunCommand {
     private void handOver(AdmittedBuild admitted) throws InterruptedException {
         try {
             admitted.handOver(child.pid());
-        } catch (IOException | RuntimeException e) {
+        } catch (IOException | RuntimeException | LinkageError e) {
             ERRORS.warn(Messages.PREFIX + "The command could not get its own place in the queue: " + e);
         }
     }
@@ -163,7 +177,7 @@ final class RunCommand {
                             .filter(lowest -> exitCode == KILLED)
                             .map(Messages::killedForUnknownReason)
                             .map(text -> new FailureAdvice.Advice(text, true)));
-        } catch (IOException | RuntimeException e) {
+        } catch (IOException | RuntimeException | LinkageError e) {
             ERRORS.warn(Messages.PREFIX + "There is no report after a problem: " + e);
         }
     }
@@ -179,7 +193,7 @@ final class RunCommand {
             if (build.isPresent()) {
                 build.get().leave();
             }
-        } catch (IOException | RuntimeException e) {
+        } catch (IOException | RuntimeException | LinkageError e) {
             ERRORS.warn(Messages.PREFIX + "The queue file of this command could not be deleted: " + e);
         }
         if (exitCode.isPresent()) {
