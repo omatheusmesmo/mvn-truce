@@ -3,7 +3,9 @@ package dev.omatheusmesmo.mvn.truce;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.io.File;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -69,6 +71,30 @@ class RunCommandTest {
 
         assertEquals(backend, RunCommand.root(Files.createDirectories(backend.resolve("ui"))));
         assertEquals(shop, RunCommand.root(Files.createDirectories(shop.resolve("web"))));
+    }
+
+    @Test
+    void findsAProgramTheWayAShellDoes() throws IOException {
+        Path tools = Files.createDirectories(shop.resolve("tools"));
+        Files.writeString(tools.resolve("lint"), "");
+        File here = shop.toFile();
+
+        assertTrue(RunCommand.exists("lint", here, "/nix:" + tools));
+        assertTrue(RunCommand.exists("lint", tools.toFile(), "/nix:"), "an empty entry is the current directory");
+        assertTrue(RunCommand.exists("tools/lint", here, "/nix"));
+        assertTrue(RunCommand.exists(tools.resolve("lint").toString(), here, "/nix"));
+        assertTrue(RunCommand.exists("lint", here, null));
+        assertFalse(RunCommand.exists("lint", here, "/nix"));
+        assertFalse(RunCommand.exists("./lint", here, tools.toString()));
+        assertFalse(RunCommand.exists("tools", here, shop.toString()));
+        assertFalse(RunCommand.exists("", here, tools.toString()));
+    }
+
+    @Test
+    void aNameThatTheLocaleCannotExpressIsNoProblem() {
+        assertFalse(RunCommand.exists("\uFFFD", shop.toFile(), "/nix"));
+        assertEquals("\uFFFD", RunCommand.work(List.of("bin/\uFFFD"), shop, shop).name());
+        assertEquals("command", RunCommand.work(List.of(""), shop, shop).name());
     }
 
     private static BuildKind kind(List<String> command, Path directory) {

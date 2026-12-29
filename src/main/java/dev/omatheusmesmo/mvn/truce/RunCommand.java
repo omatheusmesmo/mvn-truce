@@ -1,5 +1,6 @@
 package dev.omatheusmesmo.mvn.truce;
 
+import java.io.File;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -12,6 +13,7 @@ import java.util.Optional;
 import java.util.OptionalInt;
 import java.util.Properties;
 import java.util.Set;
+import java.util.stream.Stream;
 
 /**
  * Runs any command like a build. This process waits in the queue, measures and reports. It stays outside the group with
@@ -25,6 +27,7 @@ final class RunCommand {
     private static final char UNREADABLE = '\uFFFD';
 
     private static final int REFUSED = 75;
+    private static final int NOT_STARTED = 126;
     private static final int NOT_FOUND = 127;
     private static final int KILLED = 137;
     private static final int STOPPED = 143;
@@ -47,6 +50,12 @@ final class RunCommand {
     }
 
     private int run() throws InterruptedException {
+        if (!exists(command.get(0), directory.toFile(), System.getenv("PATH"))) {
+            ERRORS.warn(Messages.PREFIX + "The command " + name(command) + " could not be started, because there is no"
+                    + " program with this name. What only a shell knows, such as its functions and aliases, needs that"
+                    + " shell: run -- bash -ic '...'");
+            return NOT_FOUND;
+        }
         Runtime.getRuntime().addShutdownHook(new Thread(this::stop, "mvn-truce-stop"));
         if (command.stream().anyMatch(argument -> argument.indexOf(UNREADABLE) >= 0)) {
             ERRORS.warn(Messages.PREFIX + "This locale cannot express all characters of the arguments, so the command"
@@ -79,10 +88,10 @@ final class RunCommand {
         OutOfMemoryOrder order = new OutOfMemoryOrder();
         OptionalInt before = build.isPresent() ? order.raise() : OptionalInt.empty();
         try {
-            child.start(limit.map(group -> group.around(command)).orElse(command));
+            start(limit);
         } catch (IOException e) {
-            ERRORS.warn(Messages.PREFIX + "The command " + name(command) + " could not be started.");
-            return NOT_FOUND;
+            ERRORS.warn(Messages.PREFIX + "The command " + name(command) + " could not be started: " + reason(e));
+            return NOT_STARTED;
         } finally {
             order.restore(before);
         }
@@ -99,6 +108,42 @@ final class RunCommand {
             watch.ifPresent(KillWatch::kills);
         }
         return child.exitCode().orElse(STOPPED);
+    }
+
+    /** Something that only the way into the group needs may be missing, or leave no space for long arguments. */
+    private void start(Optional<MemoryLimit> limit) throws IOException {
+        if (limit.isPresent()) {
+            try {
+                child.start(limit.get().around(command));
+                return;
+            } catch (IOException e) {
+                ERRORS.warn(Messages.PREFIX + "The command runs without the shared memory limit: " + reason(e));
+            }
+        }
+        child.start(command);
+    }
+
+    /** What the system said, without the command, which the text of the exception itself can contain. */
+    private static String reason(IOException e) {
+        return e.getCause() == null ? "the system refused it" : e.getCause().getMessage();
+    }
+
+    /**
+     * Whether there is something to wait for in the queue. A {@link Path} cannot hold every name in every locale, and a
+     * {@link File} can.
+     */
+    static boolean exists(String program, File directory, String searchPath) {
+        if (program.contains("/")) {
+            return in(directory, program).exists();
+        }
+        return searchPath == null
+                || Stream.of(searchPath.split(File.pathSeparator, -1))
+                        .anyMatch(place -> new File(in(directory, place), program).isFile());
+    }
+
+    private static File in(File directory, String path) {
+        File file = new File(path);
+        return file.isAbsolute() ? file : new File(directory, path);
     }
 
     /** Without it the place in the queue is only as safe as this process. */
@@ -123,9 +168,9 @@ final class RunCommand {
     }
 
     /**
-     * Runs when this process ends for any reason. After a signal the exit code is the one of the command, which may have
-     * handled the signal in its own way, and only halting can still set it. A command that still waits leaves its place
-     * in the queue behind, for the case that somebody starts it again.
+     * Runs when this process ends for any reason. After a signal the exit code is the one of the command, which may
+     * have handled the signal in its own way, and only halting can still set it. A command that still waits leaves its
+     * place in the queue behind, for the case that somebody starts it again.
      */
     private void stop() {
         OptionalInt exitCode = child.stop();
@@ -165,8 +210,9 @@ final class RunCommand {
     }
 
     private static String name(List<String> command) {
-        Path name = Path.of(command.get(0)).getFileName();
-        return name == null ? "command" : name.toString();
+        String program = command.get(0);
+        String name = program.substring(program.lastIndexOf('/') + 1);
+        return name.isEmpty() ? "command" : name;
     }
 
     private static String fingerprint(List<String> command) {

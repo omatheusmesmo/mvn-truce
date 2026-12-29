@@ -38,7 +38,7 @@ final class MemoryLimit {
                 sleep 0.01
               done
             fi
-            exec "$@"
+            exec nice -n 0 -- "$@"
             """;
 
     private final LinuxMemory memory;
@@ -80,7 +80,8 @@ final class MemoryLimit {
 
     /**
      * Returns a command that moves itself into its group before it runs the given one with the same process id. It runs
-     * the given command in any case. The arguments stay out of the script, so the shell never reads them.
+     * the given command in any case. The arguments stay out of the script, so the shell never reads them. The command is
+     * not started by the shell itself, which can give a script another path than the one it was called with.
      */
     List<String> around(List<String> command) {
         String call = startScope("$$").stream().map(word -> '"' + word + '"').collect(Collectors.joining(" "));
