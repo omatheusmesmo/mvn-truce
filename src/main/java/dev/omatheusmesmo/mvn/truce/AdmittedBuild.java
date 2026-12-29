@@ -2,6 +2,7 @@ package dev.omatheusmesmo.mvn.truce;
 
 import java.io.IOException;
 import java.time.Duration;
+import java.time.Instant;
 import java.util.Optional;
 import java.util.OptionalLong;
 import java.util.function.Function;
@@ -15,9 +16,10 @@ final class AdmittedBuild {
     private static final double PEAK_STEP = 1.1;
 
     private final BuildKind kind;
-    private final Duration waited;
+    private final Admission admission;
     private final TicketStore store;
     private final PeakHistory history;
+    private final BuildLog log;
     private final MemoryRecorder recorder;
     private final Messages messages;
     private final ReportMode report;
@@ -32,9 +34,10 @@ final class AdmittedBuild {
     AdmittedBuild(
             Ticket ticket,
             BuildKind kind,
-            Duration waited,
+            Admission admission,
             TicketStore store,
             PeakHistory history,
+            BuildLog log,
             MemoryRecorder recorder,
             Messages messages,
             ReportMode report,
@@ -42,9 +45,10 @@ final class AdmittedBuild {
             long kernelKills) {
         this.ticket = ticket;
         this.kind = kind;
-        this.waited = waited;
+        this.admission = admission;
         this.store = store;
         this.history = history;
+        this.log = log;
         this.recorder = recorder;
         this.messages = messages;
         this.report = report;
@@ -79,6 +83,17 @@ final class AdmittedBuild {
 
     void leave() throws IOException {
         store.remove(lastTicket());
+    }
+
+    /** Ends the build without a report, because somebody stopped it. */
+    void stop() throws IOException {
+        leave();
+        log(recorder.recording().peak(), BuildLog.End.STOPPED);
+    }
+
+    private void log(long peak, BuildLog.End end) {
+        Instant now = Instant.now();
+        log.add(BuildLog.Entry.of(ticket(), admission, peak, Optional.of(now), end), now);
     }
 
     private synchronized Ticket lastTicket() {
@@ -133,15 +148,16 @@ final class AdmittedBuild {
         Optional<KillWatch.Kills> kills = watch.flatMap(KillWatch::kills);
         Optional<FailureAdvice.Advice> reason =
                 failed && kills.isEmpty() ? advice.apply(recording) : Optional.empty();
-        history.record(kind, outcome(failed, kills, reason), recording, ticket().estimate());
+        PeakHistory.Outcome outcome = outcome(failed, kills, reason);
+        log(recording.peak(), BuildLog.End.valueOf(outcome.name()));
+        history.record(kind, outcome, recording, ticket().estimate());
         kills.map(messages::killed).ifPresent(output::warn);
         if (report == ReportMode.OFF) {
             return;
         }
         reason.map(known -> Messages.PREFIX + known.text()).ifPresent(output::warn);
-        boolean waitedToStart = waited.compareTo(Duration.ofSeconds(1)) >= 0;
-        if (report == ReportMode.ON || waitedToStart || !ticket().agent().isEmpty()) {
-            output.info(messages.finished(recording, waited));
+        if (report == ReportMode.ON || admission.hadToWait() || !ticket().agent().isEmpty()) {
+            output.info(messages.finished(recording, admission.waited()));
         }
         if (report == ReportMode.ON) {
             messages.steps(recording).forEach(output::info);

@@ -1,10 +1,12 @@
 package dev.omatheusmesmo.mvn.truce;
 
 import java.io.IOException;
+import java.time.Instant;
 import java.util.List;
+import java.util.Optional;
 import java.util.function.Predicate;
 
-/** What {@code java -jar mvn-truce.jar} does: it shows the queue, runs a command through it, or forgets. */
+/** What {@code java -jar mvn-truce.jar} does: it shows the queue or the last days, runs a command, or forgets. */
 public final class Main {
 
     static final int WRONG_USAGE = 2;
@@ -23,10 +25,18 @@ public final class Main {
     static int run(List<String> arguments) throws IOException, InterruptedException {
         boolean run = !arguments.isEmpty() && arguments.get(0).equals("run");
         boolean forget = !arguments.isEmpty() && arguments.get(0).equals(FORGET);
-        List<String> rest = run || forget ? arguments.subList(1, arguments.size()) : arguments;
+        boolean stats = !arguments.isEmpty() && arguments.get(0).equals("stats");
+        List<String> rest = run || forget || stats ? arguments.subList(1, arguments.size()) : arguments;
         if (!rest.isEmpty() && HELP.contains(rest.get(0))) {
             System.out.print(Messages.USAGE);
             return 0;
+        }
+        if (stats) {
+            Optional<StatsCommand.Request> request = StatsCommand.Request.parse(rest);
+            if (request.isPresent()) {
+                StatsCommand.print(TruceHome.directory(), request.get(), Instant.now(), System.out);
+                return 0;
+            }
         }
         if (run && rest.size() > 1 && rest.get(0).equals("--")) {
             return RunCommand.run(rest.subList(1, rest.size()));
@@ -37,7 +47,7 @@ public final class Main {
         if (forget && rest.size() == 2 && rest.get(0).equals(PROJECT)) {
             return forget(project -> matches(rest.get(1), project));
         }
-        if (run || forget || !rest.isEmpty() && !rest.equals(List.of("--json"))) {
+        if (run || forget || stats || !rest.isEmpty() && !rest.equals(List.of("--json"))) {
             System.err.print(Messages.USAGE);
             return WRONG_USAGE;
         }

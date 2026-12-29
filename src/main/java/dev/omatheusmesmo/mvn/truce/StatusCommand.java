@@ -79,7 +79,7 @@ final class StatusCommand {
     }
 
     /** Only ASCII, so the output is the same with every locale. */
-    private static String quoted(String text) {
+    static String quoted(String text) {
         StringBuilder result = new StringBuilder("\"");
         text.chars().forEach(character -> {
             if (character == '"' || character == '\\' || character < ' ' || character > '~') {

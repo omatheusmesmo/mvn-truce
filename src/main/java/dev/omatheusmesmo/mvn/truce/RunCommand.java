@@ -190,7 +190,9 @@ final class RunCommand {
     private void stop() {
         OptionalInt exitCode = child.stop();
         try {
-            if (build.isPresent()) {
+            if (build.isPresent() && exitCode.isPresent()) {
+                build.get().stop();
+            } else if (build.isPresent()) {
                 build.get().leave();
             }
         } catch (IOException | RuntimeException | LinkageError e) {

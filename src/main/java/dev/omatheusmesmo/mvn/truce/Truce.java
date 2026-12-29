@@ -9,6 +9,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Properties;
 import java.util.Set;
+import java.util.concurrent.atomic.AtomicReference;
 
 /** What a Maven build and any other command have in common: the settings, the queue and the shared memory limit. */
 final class Truce {
@@ -87,6 +88,7 @@ final class Truce {
         long pid = ProcessHandle.current().pid();
         long reserve = config.reserveOf(before.total());
         PeakHistory history = new PeakHistory(TruceHome.directory(), (before.total() - reserve) / 2);
+        BuildLog log = new BuildLog(TruceHome.directory());
         long estimate = inside ? 0 : history.estimate(work.kind()).orElse(config.defaultEstimate());
         if (!inside) {
             warnings.forEach(warning -> output.warn(Messages.PREFIX + warning));
@@ -115,10 +117,12 @@ final class Truce {
                 memory::treeUsage,
                 config,
                 PAUSE);
+        AtomicReference<String> waitedFor = new AtomicReference<>("");
         Gate.Passage passage = gate.enter(ticket, new Gate.Observer() {
 
             @Override
             public void waits(Gate.Waiting waiting) {
+                waitedFor.compareAndSet("", waiting.decision().reason());
                 output.queue(messages.waiting(waiting));
             }
 
@@ -129,6 +133,7 @@ final class Truce {
 
             @Override
             public void found(Ticket killed) {
+                log.add(BuildLog.Entry.stopped(killed), Instant.now());
                 try {
                     history.learnFrom(killed, memory.killed());
                 } catch (IOException e) {
@@ -137,7 +142,15 @@ final class Truce {
             }
         });
 
+        Admission admission = new Admission(
+                passage.waited(),
+                waitedFor.get(),
+                passage.result() == Gate.Result.FORCED
+                        || passage.decision().outcome() == Decision.Outcome.START_TOO_LARGE);
         if (passage.result() == Gate.Result.REFUSED) {
+            log.add(
+                    BuildLog.Entry.of(passage.ticket(), admission, 0, Optional.empty(), BuildLog.End.NOT_STARTED),
+                    Instant.now());
             throw new NotStartedException(messages.timedOut(passage));
         }
         if (passage.result() == Gate.Result.UNDECIDED) {
@@ -158,9 +171,10 @@ final class Truce {
         return new AdmittedBuild(
                 passage.ticket(),
                 work.kind(),
-                passage.waited(),
+                admission,
                 store,
                 history,
+                log,
                 recorder,
                 messages,
                 config.report(),

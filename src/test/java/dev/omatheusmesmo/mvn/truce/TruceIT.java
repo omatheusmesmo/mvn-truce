@@ -440,7 +440,7 @@ class TruceIT {
         assertEquals(0, help.exitCode(), help.output());
         assertTrue(help.output().startsWith("Usage: "), help.output());
 
-        for (List<String> wrong : List.of(List.of("--jsno"), List.of("run", "true"), List.of("run", "--"))) {
+        for (List<String> wrong : List.of(List.of("--jsno"), List.of("stats", "--days", "0"), List.of("run", "true"), List.of("run", "--"))) {
             MavenFixture.Build build = maven.jar(directory, PERSON, wrong);
             assertEquals(2, build.exitCode(), build.output());
             assertTrue(build.output().startsWith("Usage: "), build.output());
@@ -478,6 +478,34 @@ class TruceIT {
         MavenFixture.Build all = maven.jar(directory, PERSON, List.of("forget"));
         assertEquals("Forgot the memory of 1 kind of builds.\n", all.awaitEnd());
         assertEquals(List.of(), learned("project"));
+    }
+
+    @Test
+    void statsTellHowEachBuildEnded() throws Exception {
+        MavenFixture.Build killed =
+                maven.start(maven.project("killed", "<sleep seconds='90'/>"), PERSON, List.of());
+        await(() -> new TicketStore(maven.truceHome()).alive().stream().anyMatch(ticket -> ticket.seen().peak() > 0));
+        killed.process().destroyForcibly().waitFor();
+        maven.start(maven.project("good", ""), PERSON, List.of()).awaitEnd();
+        maven.start(maven.project("bad", "<fail/>"), PERSON, List.of()).awaitEnd();
+        maven.start(maven.project("forced", ""), AGENT, noRoom("-Dtruce.max-wait=PT1S")).awaitEnd();
+        maven.start(maven.project("refused", ""), AGENT, noRoom("-Dtruce.max-wait=PT1S", "-Dtruce.on-timeout=fail"))
+                .awaitEnd();
+        MavenFixture.Build command = maven.run(directory, PERSON, List.of("sh", "-c", "echo ready; sleep 90"));
+        command.awaitOutput("ready");
+        command.process().destroy();
+        command.awaitEnd();
+
+        String stats = maven.jar(directory, PERSON, List.of("stats", "--json")).awaitEnd();
+
+        assertTrue(stats.contains("\"builds\":6,\"ended\":{\"failed\":1,\"not_started\":1,\"stopped\":2,\"succeeded\":2},"
+                + "\"started_by\":{\"claude-code\":2,\"person\":4},\"waited\":2,\"waited_for\":{\"memory\":2},"), stats);
+        assertTrue(stats.contains("\"started_without_room\":1,"), stats);
+        for (String end : List.of("killed stopped", "good succeeded", "bad failed", "forced succeeded",
+                "refused not_started", "sh stopped")) {
+            String[] words = end.split(" ");
+            assertTrue(stats.contains("{\"project\":\"" + words[0] + "\",\"builds\":1,\"ended\":{\"" + words[1] + "\":1}"), stats);
+        }
     }
 
     /** What a new version of the jar does to the commands that the old one started, even when a copy goes wrong. */
