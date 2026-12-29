@@ -26,7 +26,8 @@ final class AdmissionPolicy {
     }
 
     Decision decide(Ticket mine, List<Ticket> others, MemorySnapshot memory, Instant now) {
-        List<Ticket> running = others.stream().filter(Ticket::running).toList();
+        List<Ticket> builds = withMemory(others);
+        List<Ticket> running = builds.stream().filter(Ticket::running).toList();
         boolean noneWillEnd = running.stream().allMatch(Ticket::longRunning);
         long expected = running.stream()
                 .filter(ticket -> !ticket.longRunning() || ticket.startedWithin(SETTLING, now))
@@ -34,8 +35,11 @@ final class AdmissionPolicy {
                 .sum();
         long free = memory.available() - expected - reserve;
 
-        if (running.stream().anyMatch(mine::hasToWaitFor)) {
+        if (others.stream().anyMatch(mine::hasToWaitFor)) {
             return new Decision(Decision.Outcome.WAIT_FOR_DIRECTORY, free);
+        }
+        if (mine.inside()) {
+            return new Decision(Decision.Outcome.START, free);
         }
         if (noneWillEnd && mine.estimate() + reserve > memory.total()) {
             return new Decision(Decision.Outcome.START_TOO_LARGE, free);
@@ -59,7 +63,7 @@ final class AdmissionPolicy {
      * started it, and the memory of the last one that started has to show before the next one follows.
      */
     static boolean mayForce(Ticket mine, List<Ticket> others, Instant now) {
-        return others.stream().noneMatch(ticket -> ticket.startedWithin(SETTLING, now))
+        return withMemory(others).stream().noneMatch(ticket -> ticket.startedWithin(SETTLING, now))
                 && waitingForMemory(others).noneMatch(ticket -> Ticket.ARRIVAL.compare(ticket, mine) < 0);
     }
 
@@ -70,9 +74,14 @@ final class AdmissionPolicy {
                 .toList();
     }
 
+    /** A build inside another one uses memory that already counts for the outer one. */
+    private static List<Ticket> withMemory(List<Ticket> tickets) {
+        return tickets.stream().filter(ticket -> !ticket.inside()).toList();
+    }
+
     /** A build that waits for a directory could not use the memory, so it holds nobody back. */
     private static Stream<Ticket> waitingForMemory(List<Ticket> tickets) {
-        return tickets.stream()
+        return withMemory(tickets).stream()
                 .filter(ticket -> !ticket.running())
                 .filter(ticket -> tickets.stream().noneMatch(ticket::hasToWaitFor));
     }

@@ -4,6 +4,7 @@ import java.io.IOException;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Properties;
@@ -22,6 +23,8 @@ final class Truce {
     private final String agent;
     private final Messages messages;
     private final Output output;
+    private final List<String> warnings;
+    private final boolean inside;
     private volatile Ticket waiting;
 
     private Truce(
@@ -30,7 +33,9 @@ final class Truce {
             MemorySnapshot before,
             TicketStore store,
             Optional<String> agent,
-            Output output) {
+            Output output,
+            List<String> warnings,
+            boolean inside) {
         this.config = config;
         this.memory = memory;
         this.before = before;
@@ -38,9 +43,15 @@ final class Truce {
         this.agent = agent.orElse("");
         this.messages = new Messages(agent.isPresent(), config);
         this.output = output;
+        this.warnings = warnings;
+        this.inside = inside;
     }
 
-    /** Empty when it is off, not possible on this system, or when a build that already has the memory started this one. */
+    /**
+     * Empty when it is off, not possible on this system, or when another build started this one and already has its
+     * directories too. A build that holds directories never contains one that waits, so it always ends, and no two
+     * builds can wait for each other.
+     */
     static Optional<Truce> open(Properties commandLine, Path root, Output output) throws IOException {
         Map<String, String> environment = System.getenv();
         TruceConfigLoader.Settings settings = TruceConfigLoader.load(
@@ -49,14 +60,22 @@ final class Truce {
         LinuxMemory memory = new LinuxMemory();
         Optional<MemorySnapshot> before = memory.snapshot();
         TicketStore store = new TicketStore(TruceHome.directory());
-        if (disabled(config, environment)
-                || before.isEmpty()
-                || !store.enclosing(ProcessHandle.current()).isEmpty()) {
+        if (disabled(config, environment) || before.isEmpty()) {
             return Optional.empty();
         }
-        settings.warnings().forEach(warning -> output.warn(Messages.PREFIX + warning));
-        return Optional.of(
-                new Truce(config, memory, before.get(), store, AgentDetector.detect(environment), output));
+        List<Ticket> enclosing = store.enclosing(ProcessHandle.current());
+        if (enclosing.stream().anyMatch(ticket -> !ticket.outputs().isEmpty())) {
+            return Optional.empty();
+        }
+        return Optional.of(new Truce(
+                config,
+                memory,
+                before.get(),
+                store,
+                AgentDetector.detect(environment),
+                output,
+                settings.warnings(),
+                !enclosing.isEmpty()));
     }
 
     /** For a build that ends, or goes on without the queue, before it was let in. */
@@ -67,21 +86,30 @@ final class Truce {
         }
     }
 
+    /** Whether a build that already has the memory started this one, which then waits only for its directories. */
+    boolean inside() {
+        return inside;
+    }
+
     /** Returns when the build may start. The build in the queue is this process, with everything it starts. */
     AdmittedBuild enter(Work work) throws IOException, InterruptedException, NotStartedException {
         long pid = ProcessHandle.current().pid();
         PeakHistory history = new PeakHistory(TruceHome.directory());
+        if (!inside) {
+            warnings.forEach(warning -> output.warn(Messages.PREFIX + warning));
+        }
         Ticket ticket = new Ticket(
                 pid,
                 ProcessTable.start(pid).orElseThrow(),
                 Instant.now(),
                 Optional.empty(),
-                config.estimateOf(history.estimate(work.kind()).orElse(config.defaultEstimate())),
+                inside ? 0 : config.estimateOf(history.estimate(work.kind()).orElse(config.defaultEstimate())),
                 work.name(),
                 agent,
                 work.workplace(),
                 work.outputs(),
-                work.longRunning());
+                work.longRunning(),
+                inside);
         waiting = ticket;
         AdmissionPolicy policy =
                 new AdmissionPolicy(config.reserveOf(before.total()), other -> memory.treeUsage(other.pid()));
@@ -98,7 +126,7 @@ final class Truce {
         } else if (passage.announced()) {
             output.warn(messages.started(passage));
         }
-        if (ProcessTable.sandboxed() && config.report() != ReportMode.OFF) {
+        if (!inside && ProcessTable.sandboxed() && config.report() != ReportMode.OFF) {
             output.warn(messages.sandboxed());
         }
         MemoryRecorder recorder = new MemoryRecorder(

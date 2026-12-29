@@ -54,7 +54,7 @@ final class RunCommand {
         Optional<MemoryLimit> limit = Optional.empty();
         try {
             Path root = root(directory);
-            truce = Truce.open(new Properties(), root, ERRORS);
+            truce = Truce.open(new Properties(), root, ERRORS).filter(open -> !open.inside());
             if (truce.isPresent()) {
                 build = Optional.of(truce.get().enter(work(command, directory, root)));
                 limit = truce.get().limit();

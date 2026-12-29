@@ -78,11 +78,11 @@ final class TicketStore {
     }
 
     void save(Ticket ticket) throws IOException {
-        PropertyFiles.write(file(ticket.pid()), ticket.toProperties());
+        PropertyFiles.write(file(ticket), ticket.toProperties());
     }
 
     void remove(Ticket ticket) throws IOException {
-        Files.deleteIfExists(file(ticket.pid()));
+        Files.deleteIfExists(file(ticket));
     }
 
     List<Ticket> alive() throws IOException {
@@ -149,8 +149,8 @@ final class TicketStore {
         return alive().stream().filter(ticket -> family.contains(ticket.pid())).toList();
     }
 
-    private Path file(long pid) {
-        return directory.resolve(namespace + "-" + pid + PropertyFiles.SUFFIX);
+    private Path file(Ticket ticket) {
+        return directory.resolve(namespace + "-" + ticket.id() + PropertyFiles.SUFFIX);
     }
 
     interface Action<T> {

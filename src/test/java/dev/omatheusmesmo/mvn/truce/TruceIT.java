@@ -382,6 +382,45 @@ class TruceIT {
         assertEquals(0, third.exitCode(), third.output());
     }
 
+    @Test
+    void mavenInsideACommandWaitsForItsDirectoryButNotForMemory() throws Exception {
+        Path project = maven.project("sample", "<echo>holding</echo><sleep seconds='6'/><echo>released</echo>");
+        MavenFixture.Build first = maven.start(
+                project, AGENT, List.of("-Dtruce.default-estimate=300M", "-Dtruce.reserve=0M", "package"));
+        first.awaitOutput("holding");
+
+        MavenFixture.Build second = maven.runMaven(project, commandWithRoom(), "package");
+        second.awaitOutput("reason=directory");
+        assertFalse(second.output().contains("holding"), second.output());
+        second.awaitOutput("holding");
+
+        assertTrue(first.output().contains("released"), second.output());
+        assertEquals(0, second.exitCode(), second.output());
+        assertFalse(second.output().contains("reason=memory"), second.output());
+        assertEquals(List.of(), tickets());
+    }
+
+    @Test
+    void mavenInsideACommandHoldsItsDirectory() throws Exception {
+        Path project = maven.project("sample", "<echo>holding</echo><sleep seconds='6'/><echo>released</echo>");
+        MavenFixture.Build first = maven.runMaven(project, commandWithRoom(), "package");
+        first.awaitOutput("holding");
+
+        MavenFixture.Build second = maven.start(
+                project, AGENT, List.of("-Dtruce.default-estimate=300M", "-Dtruce.reserve=0M", "package"));
+        second.awaitOutput("reason=directory");
+        second.awaitOutput("holding");
+
+        assertTrue(first.output().contains("released"), second.output());
+        assertEquals(0, first.exitCode(), first.output());
+        assertEquals(0, second.exitCode(), second.output());
+        assertTrue(second.output().contains("running now: sample (claude-code) inside another build"), second.output());
+    }
+
+    private static Map<String, String> commandWithRoom() {
+        return Map.of("CLAUDECODE", "1", "MVN_TRUCE_DEFAULT_ESTIMATE", "300M", "MVN_TRUCE_RESERVE", "0");
+    }
+
     private List<Long> tickets() throws IOException {
         return new TicketStore(maven.truceHome()).alive().stream().map(Ticket::pid).toList();
     }

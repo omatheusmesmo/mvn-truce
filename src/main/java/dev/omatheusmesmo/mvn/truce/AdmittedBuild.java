@@ -82,11 +82,18 @@ final class AdmittedBuild {
         return next;
     }
 
-    /** @param advice what else is known about a build that failed */
+    /**
+     * A build inside another one says nothing, since the outer one reports for both.
+     *
+     * @param advice what else is known about a build that failed
+     */
     void end(boolean failed, Function<MemoryRecorder.Recording, Optional<String>> advice) throws IOException {
         recorder.close();
-        recorder.sample();
         leave();
+        if (ticket().inside()) {
+            return;
+        }
+        recorder.sample();
         MemoryRecorder.Recording recording = recorder.recording();
         Optional<KillWatch.Kills> kills = watch.flatMap(KillWatch::kills);
         history.record(kind, recording.peak(), ticket().estimate(), failed || kills.isPresent());

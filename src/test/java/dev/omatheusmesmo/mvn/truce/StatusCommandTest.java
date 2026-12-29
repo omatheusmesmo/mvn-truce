@@ -49,6 +49,7 @@ class StatusCommandTest {
                 "codex",
                 new Workplace("/work/a\u00e7a\u00ed/shop-fix", "fix/\"cart\""),
                 Set.of(),
+                false,
                 false));
     }
 

@@ -77,7 +77,7 @@ final class Gate {
         Instant now = Instant.now();
         store.clean(now);
         List<Ticket> others = store.alive().stream()
-                .filter(other -> other.pid() != ticket.pid())
+                .filter(other -> !other.id().equals(ticket.id()))
                 .toList();
         Decision decision = policy.decide(ticket, others, memory.get(), now);
         Optional<Result> result = result(ticket, others, decision, waited, now);
@@ -93,7 +93,7 @@ final class Gate {
         boolean directory = decision.outcome() == Decision.Outcome.WAIT_FOR_DIRECTORY;
         return others.stream()
                 .filter(Ticket::running)
-                .filter(other -> !directory || ticket.hasToWaitFor(other))
+                .filter(other -> directory ? ticket.hasToWaitFor(other) : !other.inside())
                 .toList();
     }
 

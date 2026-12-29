@@ -54,7 +54,7 @@ class TicketStoreTest {
     void anotherProcessWithTheSameIdDoesNotCount() throws IOException {
         Ticket own = ticketOf(ProcessHandle.current());
         store.save(new Ticket(
-                own.pid(), own.processStart() - 1, own.queuedAt(), Optional.empty(), 1, "old", "", own.workplace(), Set.of(), false));
+                own.pid(), own.processStart() - 1, own.queuedAt(), Optional.empty(), 1, "old", "", own.workplace(), Set.of(), false, false));
 
         assertEquals(List.of(), store.alive());
     }
@@ -131,6 +131,29 @@ class TicketStoreTest {
     }
 
     @Test
+    void aCommandAndTheMavenInsideItCanBeOneProcess() throws IOException {
+        Ticket command = ticketOf(ProcessHandle.current());
+        Ticket maven = new Ticket(
+                command.pid(),
+                command.processStart(),
+                command.queuedAt(),
+                Optional.empty(),
+                0,
+                "sample",
+                "",
+                command.workplace(),
+                command.outputs(),
+                false,
+                true);
+        store.save(command);
+        store.save(maven);
+        assertEquals(Set.of(command, maven), Set.copyOf(store.alive()));
+
+        store.remove(maven);
+        assertEquals(List.of(command), store.alive());
+    }
+
+    @Test
     void ignoresADamagedFile() throws IOException {
         Files.createDirectories(home.resolve("builds"));
         Files.writeString(
@@ -168,6 +191,7 @@ class TicketStoreTest {
                 "codex",
                 new Workplace("/work/sample", "main"),
                 Set.of("/work/sample"),
+                false,
                 false);
     }
 }

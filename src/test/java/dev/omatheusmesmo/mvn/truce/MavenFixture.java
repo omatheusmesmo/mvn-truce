@@ -144,6 +144,12 @@ final class MavenFixture implements AutoCloseable {
         return launch(directory, environment, command);
     }
 
+    Build runMaven(Path project, Map<String, String> environment, String goal) throws IOException {
+        List<String> arguments = new ArrayList<>(command());
+        arguments.add(goal);
+        return run(project, environment, arguments);
+    }
+
     private Build launch(Path workingDirectory, Map<String, String> environment, List<String> command)
             throws IOException {
         return launch(workingDirectory, environment, command, null);

@@ -164,6 +164,39 @@ class AdmissionPolicyTest {
         assertEquals(WAIT_FOR_TURN, decide(agent, List.of(person), 9_000, Map.of()));
     }
 
+    @Test
+    void aBuildInsideAnotherWaitsOnlyForItsDirectory() {
+        Ticket holder = writingTo(1, "/work/shop").started(EARLIER);
+
+        assertEquals(WAIT_FOR_DIRECTORY, decide(inside(2, "/work/shop"), List.of(holder), 25_000, Map.of()));
+        assertEquals(START, decide(inside(2, "/work/web"), List.of(holder), 0, Map.of()));
+        assertEquals(START, decide(inside(2, "/work/shop"), List.of(waiting(3, 5_000, 600)), 0, Map.of()));
+    }
+
+    @Test
+    void aBuildInsideAnotherHoldsItsDirectoryAndNoMemory() {
+        Ticket inside = inside(1, "/work/shop").started(NOW);
+
+        assertEquals(WAIT_FOR_DIRECTORY, decide(writingTo(2, "/work/shop"), List.of(inside), 25_000, Map.of()));
+        assertEquals(START_TOO_LARGE, decide(waiting(2, 40_000, 0), List.of(inside), 20_000, Map.of()));
+        assertTrue(AdmissionPolicy.mayForce(waiting(2, 5_000, 30), List.of(inside), NOW));
+    }
+
+    private static Ticket inside(long pid, String output) {
+        return new Ticket(
+                pid,
+                0,
+                NOW,
+                Optional.empty(),
+                0,
+                "sample",
+                "",
+                new Workplace("/work", ""),
+                Set.of(output),
+                false,
+                true);
+    }
+
     private static Decision.Outcome decide(
             Ticket mine, List<Ticket> others, long available, Map<Long, Long> usage) {
         return new AdmissionPolicy(RESERVE, ticket -> usage.getOrDefault(ticket.pid(), 0L))
@@ -203,6 +236,7 @@ class AdmissionPolicyTest {
                 agent,
                 new Workplace("/work", ""),
                 outputs,
-                longRunning);
+                longRunning,
+                false);
     }
 }

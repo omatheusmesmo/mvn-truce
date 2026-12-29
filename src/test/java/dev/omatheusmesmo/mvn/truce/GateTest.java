@@ -168,6 +168,7 @@ class GateTest {
                 "",
                 new Workplace(directory, ""),
                 Set.of(directory),
+                false,
                 false);
     }
 }

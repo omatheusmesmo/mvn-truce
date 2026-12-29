@@ -72,19 +72,23 @@ public class TruceLifecycleParticipant extends AbstractMavenLifecycleParticipant
         MavenExecutionRequest request = session.getRequest();
         File root = root(request);
         Optional<Truce> truce = Truce.open(request.getUserProperties(), root.toPath(), LOG);
-        if (truce.isEmpty()) {
-            LOGGER.debug("mvn-truce is off for this build, or another build that started this one has the memory");
+        List<String> goals = goals(session);
+        boolean writes = Goals.writeOutput(goals);
+        if (truce.isEmpty() || truce.get().inside() && !writes) {
+            LOGGER.debug("mvn-truce is off for this build, or another build that started this one has what it needs");
             return;
         }
-        List<String> goals = goals(session);
         AdmittedBuild admitted = truce.get()
                 .enter(new Truce.Work(
                         BuildKind.of(session.getTopLevelProject(), request, goals),
                         session.getTopLevelProject().getArtifactId(),
                         Workplace.of(root.toPath()),
-                        Goals.writeOutput(goals) ? directories(session.getProjects()) : Set.of(),
+                        writes ? directories(session.getProjects()) : Set.of(),
                         Goals.longRunning(goals)));
         build = admitted;
+        if (truce.get().inside()) {
+            return;
+        }
         Optional<MemoryLimit> limit = insideDaemon() ? Optional.empty() : truce.get().limit();
         if (limit.isPresent()) {
             admitted.watch(limit.get().join(ProcessHandle.current().pid()));

@@ -17,6 +17,7 @@ import java.util.stream.Stream;
  *
  * @param outputs     the directories of the modules that the build writes to
  * @param longRunning whether this is a development mode, which stays open for hours and mostly waits
+ * @param inside      whether another ticket already has the memory of this build, which then only needs its directories
  */
 record Ticket(
         long pid,
@@ -28,7 +29,8 @@ record Ticket(
         String agent,
         Workplace workplace,
         Set<String> outputs,
-        boolean longRunning) {
+        boolean longRunning,
+        boolean inside) {
 
     private static final String SEPARATOR = "\n";
 
@@ -50,7 +52,8 @@ record Ticket(
                 agent,
                 workplace,
                 outputs,
-                longRunning);
+                longRunning,
+                inside);
     }
 
     /** The same place in the queue for another process. */
@@ -65,7 +68,13 @@ record Ticket(
                 agent,
                 workplace,
                 outputs,
-                longRunning);
+                longRunning,
+                inside);
+    }
+
+    /** A command and the Maven inside it can be the same process, and each has a ticket. */
+    String id() {
+        return inside ? pid + "-inside" : Long.toString(pid);
     }
 
     boolean running() {
@@ -96,7 +105,10 @@ record Ticket(
         if (!workplace.branch().isEmpty()) {
             label.append(" on ").append(workplace.branch());
         }
-        return agent.isEmpty() ? label.toString() : label.append(" (").append(agent).append(')').toString();
+        if (!agent.isEmpty()) {
+            label.append(" (").append(agent).append(')');
+        }
+        return inside ? label.append(" inside another build").toString() : label.toString();
     }
 
     Properties toProperties() {
@@ -112,6 +124,7 @@ record Ticket(
         properties.setProperty("branch", workplace.branch());
         properties.setProperty("outputs", String.join(SEPARATOR, outputs));
         properties.setProperty("long-running", Boolean.toString(longRunning));
+        properties.setProperty("inside", Boolean.toString(inside));
         return properties;
     }
 
@@ -129,7 +142,8 @@ record Ticket(
                     Stream.of(properties.getProperty("outputs", "").split(SEPARATOR))
                             .filter(output -> !output.isEmpty())
                             .collect(Collectors.toUnmodifiableSet()),
-                    Boolean.parseBoolean(properties.getProperty("long-running"))));
+                    Boolean.parseBoolean(properties.getProperty("long-running")),
+                    Boolean.parseBoolean(properties.getProperty("inside"))));
         } catch (RuntimeException e) {
             return Optional.empty();
         }
