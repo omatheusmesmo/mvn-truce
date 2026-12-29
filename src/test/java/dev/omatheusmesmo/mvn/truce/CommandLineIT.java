@@ -117,6 +117,8 @@ class CommandLineIT {
                 Row.of("other root", Set.of("other", "core", "web"), "initialize", "-f", "other"),
                 Row.of("other root", Set.of("other", "core", "web"), "initialize", "--file", "other/pom.xml"),
                 Row.of("threads 2", ALL, "initialize", "-T", "2"),
+                Row.of("threads 2", ALL, "initialize", "-T", "2", "-b", "multithreaded"),
+                Row.of("initialize", ALL, "initialize", "-b", "singlethreaded"),
                 Row.of("threads " + cores, ALL, "initialize", "-T", "1C"),
                 Row.of("extra", ALL, "initialize", "-P", "extra"),
                 Row.of("extra", ALL, "initialize", "-Pextra,-nix"),

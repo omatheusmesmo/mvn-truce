@@ -64,7 +64,7 @@ Other programs count too, because the decision uses the memory of the whole comp
 
 ## What it learns
 
-Two builds are of the same kind when Maven makes the same of them, not when their command lines look the same: the goals, the modules that are built, the active profiles, the threads, the heap of Maven, and which tests run. It does not matter whether a profile or `skipTests` comes from the command line, the project or the settings.
+Two builds are of the same kind when Maven makes the same of them, not when their command lines look the same: the goals, the modules that are built, the active profiles, the threads, a builder of an extension (`-b`), the heap of Maven, and which tests run. It does not matter whether a profile or `skipTests` comes from the command line, the project or the settings.
 
 - Properties that change the memory count with their value, such as `forkCount`, `parallel`, `quarkus.native.*` or an `-Xmx` in `argLine`. For `-Dtest` only the form counts: one class, a list or a pattern.
 - Any other property counts only by its name, and by its value when that is `true` or `false`. So `-Drevision=1.7` and `-Drevision=1.8` are the same kind, and `-Dfull-build` is a kind of its own, which asks for the largest amount of the project the first time.

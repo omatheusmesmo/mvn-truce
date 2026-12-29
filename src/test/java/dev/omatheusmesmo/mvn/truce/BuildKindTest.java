@@ -127,6 +127,18 @@ class BuildKindTest {
     }
 
     @Test
+    void anotherBuilderCountsAndTheOnesOfMavenDoNot() {
+        BuildKind before = kind();
+        for (String id : List.of("singlethreaded", "multithreaded")) {
+            request.setBuilderId(id);
+            assertEquals(before, kind());
+        }
+        request.setBuilderId("turbo");
+
+        assertNotEquals(before, kind());
+    }
+
+    @Test
     void theModulesThatAreBuiltCountAndNotTheWayToSelectThem() {
         BuildKind everything = kind(all, VERIFY);
         request.setSelectedProjects(List.of(":web"));

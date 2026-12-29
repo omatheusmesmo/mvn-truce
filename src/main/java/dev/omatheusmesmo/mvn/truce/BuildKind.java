@@ -5,6 +5,7 @@ import java.nio.charset.StandardCharsets;
 import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import java.util.TreeSet;
 import java.util.UUID;
 import java.util.stream.Collectors;
@@ -24,6 +25,7 @@ import org.apache.maven.project.MavenProject;
 record BuildKind(String project, int modules, String description, boolean runsTests, boolean longRunning) {
 
     private static final int LISTED_MODULES = 10;
+    private static final Set<String> MAVEN_BUILDERS = Set.of("singlethreaded", "multithreaded");
 
     /** The same for two builds of one kind, and safe as the name of a file. */
     String key() {
@@ -50,6 +52,7 @@ record BuildKind(String project, int modules, String description, boolean runsTe
                 + " modules=" + modules(session)
                 + " profiles=" + profiles(projects)
                 + " threads=" + request.getDegreeOfConcurrency()
+                + builder(request.getBuilderId())
                 + " tests=" + tests
                 + " maven=[" + MemoryProperties.jvmOptions(jvmArguments) + "] "
                 + MemoryProperties.describe(request.getUserProperties());
@@ -60,6 +63,11 @@ record BuildKind(String project, int modules, String description, boolean runsTe
                 description,
                 !tests.equals(MemoryProperties.NO_TESTS) && Goals.runTests(goals),
                 Goals.longRunning(goals));
+    }
+
+    /** Another builder can run the tests of more modules at the same time. The ones of Maven follow from the threads. */
+    private static String builder(String id) {
+        return id == null || MAVEN_BUILDERS.contains(id) ? "" : " builder=" + id;
     }
 
     /** The project that Maven was started for. With {@code -pl} it may not be part of the build. */
