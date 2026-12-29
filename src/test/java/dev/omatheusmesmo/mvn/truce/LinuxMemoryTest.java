@@ -5,8 +5,10 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.Map;
 import java.util.Optional;
 import java.util.OptionalLong;
+import java.util.Set;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -54,6 +56,23 @@ class LinuxMemoryTest {
 
         assertEquals(OptionalLong.of(4_000), memory.limitOfUserGroup("app-mvntruce.slice"));
         assertEquals(OptionalLong.empty(), memory.limitOfUserGroup("app-other.slice"));
+    }
+
+    @Test
+    void addsUpWhatAProcessStarted() throws IOException {
+        process(10, 1, 100);
+        process(11, 10, 20);
+        process(12, 11, 3);
+        process(20, 1, 7);
+        write("proc/30/stat", "gone");
+
+        assertEquals(Map.of(10L, 123L, 20L, 7L, 40L, 0L), memory.treeUsage(Set.of(10L, 20L, 40L)));
+        assertEquals(23, memory.treeUsage(11));
+    }
+
+    private void process(long pid, long parent, long megabytes) throws IOException {
+        write("proc/" + pid + "/stat", pid + " (a) b) S " + parent + " 0".repeat(17) + " 5 0 0");
+        write("proc/" + pid + "/status", "Name: a\nVmRSS:  " + megabytes * 1024 + " kB\n");
     }
 
     @Test

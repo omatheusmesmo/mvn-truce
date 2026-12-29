@@ -45,12 +45,22 @@ final class Messages {
     }
 
     String timedOut(Gate.Passage passage) {
+        if (onTimeout == TimeoutAction.RUN && passage.lockHolder().isPresent()) {
+            return withoutQueue(passage);
+        }
         if (onTimeout == TimeoutAction.RUN) {
             return PREFIX + "Starting after waiting " + format(passage.waited())
                     + ", although there is still no room for this build." + facts("state=started_without_room");
         }
         return PREFIX + "Not started after waiting " + format(passage.waited())
                 + ". Nothing ran, so this is not a failure of the code." + facts("state=not_started");
+    }
+
+    String withoutQueue(Gate.Passage passage) {
+        return PREFIX + "Starting without the queue after waiting " + format(passage.waited()) + ", because "
+                + passage.lockHolder().orElse("another process holds its lock")
+                + ". No other build known to it writes to the same directory."
+                + facts("state=started_without_queue");
     }
 
     /** Ends what a waiting message began, since a quiet build shows nothing else before it is done. */
@@ -122,6 +132,8 @@ final class Messages {
         return switch (waiting.decision().outcome()) {
             case WAIT_FOR_DIRECTORY -> "another build writes to the same directory" + running;
             case WAIT_FOR_TURN -> "builds ahead in the queue go first" + running;
+            case WAIT_FOR_LOCK -> "the queue cannot decide, because "
+                    + waiting.lockHolder().orElse("another process holds its lock");
             default -> memory(waiting.ticket().estimate(), waiting.decision())
                     + (running.isEmpty() ? elsewhere(waiting) : running);
         };
@@ -142,7 +154,11 @@ final class Messages {
 
     private String end(Decision decision) {
         String start = "It starts on its own when "
-                + (waitsForDirectory(decision) ? "that build ends" : "there is room");
+                + switch (decision.outcome()) {
+                    case WAIT_FOR_DIRECTORY -> "that build ends";
+                    case WAIT_FOR_LOCK -> "the queue can decide again and there is room";
+                    default -> "there is room";
+                };
         if (onTimeout == TimeoutAction.FAIL) {
             return start + ", or gives up after waiting " + format(maxWait) + ".";
         }

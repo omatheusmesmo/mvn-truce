@@ -266,6 +266,22 @@ class TruceIT {
     }
 
     @Test
+    void twoBuildsInOneDirectoryTakeTurnsWithoutTheLockToo() throws Exception {
+        Path project = maven.project("sample", "<available file='busy' property='clash'/><fail if='clash'/>"
+                + "<touch file='busy'/><sleep seconds='3'/><delete file='busy'/>");
+        try (LockHolder lock = new LockHolder(maven.truceHome())) {
+            lock.take();
+            MavenFixture.Build first = maven.start(project, AGENT, List.of("package"));
+            MavenFixture.Build second = maven.start(project, AGENT, List.of("package"));
+
+            assertEquals(0, first.exitCode(), first.output());
+            assertEquals(0, second.exitCode(), second.output());
+            assertTrue(first.output().contains("state=started_without_queue"), first.output());
+            assertTrue(second.output().contains("process " + lock.process().pid() + " (java) holds "), second.output());
+        }
+    }
+
+    @Test
     void aBuildIsNotForcedWhileAnotherOneWritesToItsDirectory() throws Exception {
         Path project = maven.project("sample", "<echo>holding</echo><sleep seconds='6'/>");
         List<String> impatient = List.of(

@@ -14,7 +14,13 @@ record Decision(Outcome outcome, long free, long reserve) {
         WAIT_FOR_MEMORY,
         /** Another build is writing to the same directory. */
         WAIT_FOR_DIRECTORY,
-        WAIT_FOR_TURN
+        WAIT_FOR_TURN,
+        /** The queue cannot decide, because another process keeps its lock. */
+        WAIT_FOR_LOCK
+    }
+
+    Decision with(Outcome other) {
+        return new Decision(other, free, reserve);
     }
 
     /** One word for what a waiting build waits for. */
@@ -22,6 +28,7 @@ record Decision(Outcome outcome, long free, long reserve) {
         return switch (outcome) {
             case WAIT_FOR_DIRECTORY -> "directory";
             case WAIT_FOR_TURN -> "turn";
+            case WAIT_FOR_LOCK -> "lock";
             default -> "memory";
         };
     }

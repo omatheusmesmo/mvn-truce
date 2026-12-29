@@ -10,6 +10,7 @@ import java.util.function.Function;
 final class AdmittedBuild {
 
     private static final long SAMPLING_MILLIS = 1000;
+    private static final Duration LOCK_PATIENCE = Duration.ofSeconds(1);
 
     private final BuildKind kind;
     private final Duration waited;
@@ -54,13 +55,19 @@ final class AdmittedBuild {
 
     /**
      * Gives the place in the queue to the process that does the work. It keeps the place for as long as it lives, also
-     * when this process is killed and cannot give it back.
+     * when this process is killed and cannot give it back. The lock only keeps others from seeing both for a moment.
      */
     void handOver(long pid) throws IOException, InterruptedException {
-        store.exclusively(() -> {
-            OptionalLong start = ProcessTable.start(pid);
-            return start.isPresent() ? replace(ticket().heldBy(pid, start.getAsLong())) : ticket();
-        });
+        OptionalLong start = ProcessTable.start(pid);
+        if (start.isEmpty()) {
+            return;
+        }
+        Ticket next = ticket().heldBy(pid, start.getAsLong());
+        try {
+            store.exclusively(LOCK_PATIENCE, () -> replace(next));
+        } catch (TicketStore.LockedException e) {
+            replace(next);
+        }
     }
 
     void leave() throws IOException {

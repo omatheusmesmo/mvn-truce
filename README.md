@@ -172,7 +172,7 @@ Sizes are written as `4G`, `4GB` or `800M`, and times as `90s`, `10m`, `1h` or `
 - Memory shared by several processes counts once for each, and a peak shorter than a second can be missed.
 - Builds in a sandbox or container with process ids of its own cannot see the builds outside, even when they share the home directory, and get no memory limit. Such a build says so in one line.
 - A Maven build started by another Maven build that writes output is not in the queue, so its directory is not protected.
-- A build that cannot get the lock of the queue for ten seconds goes on without the queue, and says so.
+- When another process keeps the lock of the queue, nothing can be decided. A build that already waits goes on waiting until `truce.max-wait`, and a new one starts after ten seconds without looking at the memory. Both still wait for a directory that a running build has, and name the process that has the lock.
 - A build whose home cannot be written runs as if `mvn-truce` were not there, and also says so.
 - A command that stays open, such as `npm run dev`, counts as a build that will end. Run it without `mvn-truce`.
 - When a command is the only process in its group and the kernel ends it, the reason is gone with the group. The message then names both possible reasons.

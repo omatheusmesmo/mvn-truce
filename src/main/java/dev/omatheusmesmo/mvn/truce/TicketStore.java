@@ -12,6 +12,7 @@ import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
+import java.util.OptionalLong;
 import java.util.Set;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
@@ -44,11 +45,17 @@ final class TicketStore {
         this.longestLock = longestLock;
     }
 
+    <T> T exclusively(Action<T> action) throws IOException, InterruptedException {
+        return exclusively(longestLock, action);
+    }
+
     /**
      * Runs a decision while no other build can take one. A decision takes milliseconds, so a lock that stays taken
      * belongs to a process that hangs, and waiting longer would make this build hang with it.
+     *
+     * @throws LockedException when the lock stayed taken for that long, and nothing ran
      */
-    <T> T exclusively(Action<T> action) throws IOException, InterruptedException {
+    <T> T exclusively(Duration patience, Action<T> action) throws IOException, InterruptedException {
         Files.createDirectories(directory);
         Path file = directory.resolve("decisions.lock");
         long began = System.nanoTime();
@@ -59,9 +66,8 @@ final class TicketStore {
                         return action.run();
                     }
                 }
-                if (System.nanoTime() - began > longestLock.toNanos()) {
-                    throw new IOException("another process has held " + file + " for "
-                            + Messages.format(longestLock));
+                if (System.nanoTime() - began > patience.toNanos()) {
+                    throw new LockedException(file, ProcessTable.lockHolder(file));
                 }
                 Thread.sleep(LOCK_PAUSE_MILLIS);
             }
@@ -155,5 +161,28 @@ final class TicketStore {
 
     interface Action<T> {
         T run() throws IOException;
+    }
+
+    /** Another process has the lock of the queue and does not give it back. */
+    static final class LockedException extends IOException {
+
+        private static final long serialVersionUID = 1L;
+
+        private final transient OptionalLong holder;
+
+        LockedException(Path file, OptionalLong holder) {
+            super(describe(holder) + " holds " + file);
+            this.holder = holder;
+        }
+
+        boolean heldBy(long pid) {
+            return holder.equals(OptionalLong.of(pid));
+        }
+
+        private static String describe(OptionalLong holder) {
+            return holder.isPresent()
+                    ? "process " + holder.getAsLong() + " (" + ProcessTable.name(holder.getAsLong()) + ")"
+                    : "another process";
+        }
     }
 }

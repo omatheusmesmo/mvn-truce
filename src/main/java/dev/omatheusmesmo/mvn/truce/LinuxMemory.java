@@ -1,13 +1,24 @@
 package dev.omatheusmesmo.mvn.truce;
 
 import java.io.IOException;
+import java.nio.file.DirectoryIteratorException;
+import java.nio.file.DirectoryStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayDeque;
+import java.util.ArrayList;
+import java.util.Deque;
+import java.util.HashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.OptionalLong;
+import java.util.Set;
+import java.util.function.Function;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import java.util.stream.Collectors;
 
 /** Reads what the kernel reports, from {@code /proc} and the version 2 control groups. */
 final class LinuxMemory {
@@ -40,10 +51,13 @@ final class LinuxMemory {
 
     /** Resident memory of a process and everything it started. Pages shared by several processes count for each. */
     long treeUsage(long pid) {
-        return ProcessHandle.of(pid)
-                .map(process -> usage(pid)
-                        + process.descendants().mapToLong(child -> usage(child.pid())).sum())
-                .orElse(0L);
+        return treeUsage(Set.of(pid)).get(pid);
+    }
+
+    /** The same for several processes. Looking at all processes takes most of the time, and happens only once. */
+    Map<Long, Long> treeUsage(Set<Long> pids) {
+        Map<Long, List<Long>> children = pids.isEmpty() ? Map.of() : children();
+        return pids.stream().collect(Collectors.toMap(Function.identity(), pid -> usage(tree(pid, children))));
     }
 
     /** Whether a control group already limits this process. */
@@ -91,8 +105,37 @@ final class LinuxMemory {
         return group != null && group.startsWith(controlGroups);
     }
 
-    private long usage(long pid) {
-        return Math.max(0, statistic(lines(proc.resolve(pid + "/status")), "VmRSS:")) / 1024;
+    private long usage(Set<Long> pids) {
+        return pids.stream()
+                .mapToLong(pid -> Math.max(0, statistic(lines(proc.resolve(pid + "/status")), "VmRSS:")) / 1024)
+                .sum();
+    }
+
+    private Map<Long, List<Long>> children() {
+        Map<Long, List<Long>> children = new HashMap<>();
+        try (DirectoryStream<Path> processes = Files.newDirectoryStream(proc, "[0-9]*")) {
+            for (Path process : processes) {
+                long pid = Long.parseLong(process.getFileName().toString());
+                ProcessTable.parent(process)
+                        .ifPresent(parent -> children.computeIfAbsent(parent, key -> new ArrayList<>()).add(pid));
+            }
+        } catch (IOException | DirectoryIteratorException e) {
+            return children;
+        }
+        return children;
+    }
+
+    /** Processes come and go while they are read, so an id that is used again must not lead in a circle. */
+    private static Set<Long> tree(long root, Map<Long, List<Long>> children) {
+        Set<Long> tree = new LinkedHashSet<>();
+        Deque<Long> open = new ArrayDeque<>(List.of(root));
+        while (!open.isEmpty()) {
+            long pid = open.pop();
+            if (tree.add(pid)) {
+                open.addAll(children.getOrDefault(pid, List.of()));
+            }
+        }
+        return tree;
     }
 
     private MemorySnapshot limitedByControlGroups(MemorySnapshot host) {

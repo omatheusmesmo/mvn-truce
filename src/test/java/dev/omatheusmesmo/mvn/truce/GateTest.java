@@ -3,6 +3,7 @@ package dev.omatheusmesmo.mvn.truce;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.IOException;
@@ -17,6 +18,7 @@ import java.util.Properties;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Supplier;
 
 import org.junit.jupiter.api.AfterEach;
@@ -29,6 +31,7 @@ class GateTest {
     private static final MemorySnapshot ROOM = new MemorySnapshot(16_000, 10_000);
     private static final MemorySnapshot NO_ROOM = new MemorySnapshot(16_000, 100);
     private static final Duration MAX_WAIT = Duration.ofMillis(300);
+    private static final Instant ARRIVED = Instant.parse("2026-12-28T12:00:00Z");
 
     @TempDir
     Path home;
@@ -38,7 +41,7 @@ class GateTest {
 
     @BeforeEach
     void create() throws IOException {
-        store = new TicketStore(home);
+        store = new TicketStore(home, ProcessTable.namespace(), Duration.ofMillis(100));
         other = new ProcessBuilder("sleep", "60").start();
     }
 
@@ -132,6 +135,87 @@ class GateTest {
                 enter(inSharedDirectory(ProcessHandle.current()), () -> ROOM, "fail").result());
     }
 
+    @Test
+    void aBuildThatWaitsForADirectoryStaysWhenTheLockIsTaken() throws Exception {
+        store.save(inSharedDirectory(other.toHandle()).started(Instant.now().minus(AdmissionPolicy.SETTLING)));
+        try (LockHolder lock = new LockHolder(home)) {
+            Gate.Passage passage = gate(() -> ROOM, "run").enter(inSharedDirectory(ProcessHandle.current()), waiting -> {
+                lock.take();
+                endOtherAfter(MAX_WAIT.multipliedBy(3));
+            });
+
+            assertFalse(other.isAlive());
+            assertEquals(Gate.Result.FORCED, passage.result());
+            assertTrue(passage.lockHolder().orElseThrow().startsWith("process " + lock.process().pid() + " (java) holds "));
+        }
+    }
+
+    @Test
+    void aBuildThatWaitsForMemoryStaysUntilTheLongestWaitWhenTheLockIsTaken() throws Exception {
+        AtomicReference<MemorySnapshot> memory = new AtomicReference<>(NO_ROOM);
+        try (LockHolder lock = new LockHolder(home)) {
+            Gate.Passage passage = gate(memory::get, "run").enter(ticketOf(ProcessHandle.current()), waiting -> {
+                lock.take();
+                memory.set(ROOM);
+            });
+
+            assertEquals(Gate.Result.FORCED, passage.result());
+            assertTrue(passage.waited().compareTo(MAX_WAIT) >= 0);
+        }
+    }
+
+    @Test
+    void aBuildDecidesAgainWhenTheLockIsFree() throws Exception {
+        AtomicReference<MemorySnapshot> memory = new AtomicReference<>(NO_ROOM);
+        try (LockHolder lock = new LockHolder(home)) {
+            Gate.Passage passage = gate(memory::get, "run").enter(ticketOf(ProcessHandle.current()), waiting -> {
+                lock.take();
+                memory.set(ROOM);
+                CompletableFuture.delayedExecutor(100, TimeUnit.MILLISECONDS).execute(lock::close);
+            });
+
+            assertEquals(Gate.Result.ADMITTED, passage.result());
+        }
+    }
+
+    @Test
+    void aNewBuildWithoutTheLockStillWaitsForItsDirectory() throws Exception {
+        store.save(inSharedDirectory(other.toHandle()).started(Instant.now().minus(AdmissionPolicy.SETTLING)));
+        endOtherAfter(MAX_WAIT.multipliedBy(3));
+        try (LockHolder lock = new LockHolder(home)) {
+            lock.take();
+
+            Gate.Passage passage = enter(inSharedDirectory(ProcessHandle.current()), () -> NO_ROOM, "run");
+
+            assertFalse(other.isAlive());
+            assertEquals(Gate.Result.UNDECIDED, passage.result());
+            assertTrue(store.alive().get(0).running());
+        }
+    }
+
+    @Test
+    void theOneWhoKeepsTheLockIsNotAheadInTheQueue() throws Exception {
+        try (LockHolder lock = new LockHolder(home)) {
+            Gate.Passage passage = assertTimeoutPreemptively(
+                    Duration.ofSeconds(20),
+                    () -> gate(() -> NO_ROOM, "run")
+                            .enter(in("/work/later", other.toHandle(), ARRIVED.plusSeconds(1)), waiting -> {
+                                lock.take();
+                                save(ticketOf(lock.process()));
+                            }));
+
+            assertEquals(Gate.Result.FORCED, passage.result());
+        }
+    }
+
+    private void save(Ticket ticket) {
+        try {
+            store.save(ticket);
+        } catch (IOException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
     private void endOtherAfter(Duration time) {
         CompletableFuture.delayedExecutor(time.toMillis(), TimeUnit.MILLISECONDS).execute(other::destroyForcibly);
     }
@@ -155,7 +239,8 @@ class GateTest {
         properties.setProperty("truce.on-timeout", onTimeout);
         TruceConfig config =
                 TruceConfigLoader.load(properties, Map.of(), home.resolve("none"), home.resolve("none")).config();
-        return new Gate(store, new AdmissionPolicy(1_000, ticket -> 0), memory, config, Duration.ofMillis(20));
+        return new Gate(
+                store, new AdmissionPolicy(1_000), memory, builds -> Map.of(), config, Duration.ofMillis(20));
     }
 
     private static Ticket ticketOf(ProcessHandle process) {
@@ -167,10 +252,14 @@ class GateTest {
     }
 
     private static Ticket in(String directory, ProcessHandle process) {
+        return in(directory, process, ARRIVED);
+    }
+
+    private static Ticket in(String directory, ProcessHandle process, Instant queuedAt) {
         return new Ticket(
                 process.pid(),
                 ProcessTable.start(process.pid()).orElseThrow(),
-                Instant.parse("2026-12-28T12:00:00Z"),
+                queuedAt,
                 Optional.empty(),
                 Optional.empty(),
                 2_000,

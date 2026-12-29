@@ -200,8 +200,8 @@ class AdmissionPolicyTest {
 
     private static Decision.Outcome decide(
             Ticket mine, List<Ticket> others, long available, Map<Long, Long> usage) {
-        return new AdmissionPolicy(RESERVE, ticket -> usage.getOrDefault(ticket.pid(), 0L))
-                .decide(mine, others, new MemorySnapshot(TOTAL, available), NOW)
+        return new AdmissionPolicy(RESERVE)
+                .decide(mine, others, new MemorySnapshot(TOTAL, available), usage, NOW)
                 .outcome();
     }
 

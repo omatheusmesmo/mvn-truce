@@ -47,6 +47,7 @@ class MessagesTest {
                         ticket,
                         new Decision(Decision.Outcome.WAIT_FOR_MEMORY, free, reserve),
                         List.of(),
-                        Duration.ZERO));
+                        Duration.ZERO,
+                        Optional.empty()));
     }
 }

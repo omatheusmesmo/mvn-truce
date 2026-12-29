@@ -3,7 +3,7 @@ package dev.omatheusmesmo.mvn.truce;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
-import java.util.function.ToLongFunction;
+import java.util.Map;
 import java.util.stream.Stream;
 
 final class AdmissionPolicy {
@@ -18,20 +18,20 @@ final class AdmissionPolicy {
     static final Duration SETTLING = Duration.ofMinutes(1);
 
     private final long reserve;
-    private final ToLongFunction<Ticket> usage;
 
-    AdmissionPolicy(long reserve, ToLongFunction<Ticket> usage) {
+    AdmissionPolicy(long reserve) {
         this.reserve = reserve;
-        this.usage = usage;
     }
 
-    Decision decide(Ticket mine, List<Ticket> others, MemorySnapshot memory, Instant now) {
+    /** @param usage megabytes that running builds use, by process id; a build that is missing has used nothing yet */
+    Decision decide(
+            Ticket mine, List<Ticket> others, MemorySnapshot memory, Map<Long, Long> usage, Instant now) {
         List<Ticket> builds = withMemory(others);
         List<Ticket> running = builds.stream().filter(Ticket::running).toList();
         boolean noneWillEnd = running.stream().allMatch(Ticket::longRunning);
         long expected = running.stream()
                 .filter(ticket -> !ticket.longRunning() || ticket.startedWithin(SETTLING, now))
-                .mapToLong(ticket -> Math.max(0, ticket.estimate() - usage.applyAsLong(ticket)))
+                .mapToLong(ticket -> Math.max(0, ticket.estimate() - usage.getOrDefault(ticket.pid(), 0L)))
                 .sum();
         long free = memory.available() - expected - reserve;
 

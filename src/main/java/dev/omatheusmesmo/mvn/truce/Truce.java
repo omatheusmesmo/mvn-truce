@@ -112,15 +112,21 @@ final class Truce {
                 work.longRunning(),
                 inside);
         waiting = ticket;
-        AdmissionPolicy policy =
-                new AdmissionPolicy(config.reserveOf(before.total()), other -> memory.treeUsage(other.pid()));
-        Gate gate = new Gate(store, policy, () -> memory.snapshot().orElse(before), config, PAUSE);
+        Gate gate = new Gate(
+                store,
+                new AdmissionPolicy(config.reserveOf(before.total())),
+                () -> memory.snapshot().orElse(before),
+                memory::treeUsage,
+                config,
+                PAUSE);
         Gate.Passage passage = gate.enter(ticket, waiting -> output.warn(messages.waiting(waiting)));
 
         if (passage.result() == Gate.Result.REFUSED) {
             throw new NotStartedException(messages.timedOut(passage));
         }
-        if (passage.result() == Gate.Result.FORCED) {
+        if (passage.result() == Gate.Result.UNDECIDED) {
+            output.warn(messages.withoutQueue(passage));
+        } else if (passage.result() == Gate.Result.FORCED) {
             output.warn(messages.timedOut(passage));
         } else if (passage.decision().outcome() == Decision.Outcome.START_TOO_LARGE) {
             output.warn(messages.tooLarge(ticket));

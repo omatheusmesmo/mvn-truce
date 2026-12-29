@@ -3,11 +3,13 @@ package dev.omatheusmesmo.mvn.truce;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.nio.file.Path;
 import java.util.OptionalLong;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledOnOs;
 import org.junit.jupiter.api.condition.OS;
+import org.junit.jupiter.api.io.TempDir;
 
 class ProcessTableTest {
 
@@ -21,6 +23,21 @@ class ProcessTableTest {
     @Test
     void aProcessThatNobodyCollectedHasEnded() {
         assertEquals(OptionalLong.empty(), ProcessTable.start("42 (java) Z" + REST));
+    }
+
+    @Test
+    @EnabledOnOs(OS.LINUX)
+    void knowsWhoHasALock(@TempDir Path home) {
+        Path file = home.resolve("builds/decisions.lock");
+        assertEquals(OptionalLong.empty(), ProcessTable.lockHolder(file));
+
+        try (LockHolder lock = new LockHolder(home)) {
+            lock.take();
+
+            assertEquals(OptionalLong.of(lock.process().pid()), ProcessTable.lockHolder(file));
+            assertEquals("java", ProcessTable.name(lock.process().pid()));
+        }
+        assertEquals(OptionalLong.empty(), ProcessTable.lockHolder(file));
     }
 
     @Test
