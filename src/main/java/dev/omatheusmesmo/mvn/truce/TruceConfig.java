@@ -1,6 +1,7 @@
 package dev.omatheusmesmo.mvn.truce;
 
 import java.time.Duration;
+import java.util.Map;
 import java.util.OptionalLong;
 
 /**
@@ -37,6 +38,18 @@ record TruceConfig(
                 Duration.ofMinutes(10),
                 TimeoutAction.RUN,
                 ReportMode.AUTO);
+    }
+
+    boolean activeIn(Map<String, String> environment) {
+        return switch (mode) {
+            case ON -> true;
+            case OFF -> false;
+            case AUTO -> isFalse(environment.getOrDefault("CI", ""));
+        };
+    }
+
+    private static boolean isFalse(String variable) {
+        return variable.isBlank() || variable.trim().equalsIgnoreCase("false");
     }
 
     /** A build with a limit of its own must not wait for memory that it can never use. */

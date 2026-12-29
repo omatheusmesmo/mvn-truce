@@ -10,6 +10,14 @@ import java.util.stream.Collectors;
  */
 final class Messages {
 
+    static final String USAGE = """
+            Usage: java -jar mvn-truce.jar [--json]
+                   java -jar mvn-truce.jar run -- <command> [arguments]
+
+            Without arguments it shows the memory of the computer and the builds in the queue, with --json as JSON.
+            run waits until there is room for the command, and then runs it.
+            """;
+
     static final String PREFIX = "[mvn-truce] ";
     private static final int LISTED_STEPS = 5;
 
@@ -29,9 +37,10 @@ final class Messages {
                 ? "Queued and not started yet: " + reason(waiting) + ". " + end(waiting.decision())
                 : "Still queued after " + format(waiting.waited()) + ": " + reason(waiting) + "."
                         + (waitsForDirectory(waiting.decision()) ? " " + end(waiting.decision()) : "");
-        return PREFIX + text + facts("state=queued reason=" + reasonName(waiting.decision())
+        return PREFIX + text + facts("state=queued reason=" + waiting.decision().reason()
                 + " need_mb=" + waiting.ticket().estimate()
                 + " free_mb=" + Math.max(0, waiting.decision().free())
+                + " reserve_mb=" + waiting.decision().reserve()
                 + " waited_s=" + waiting.waited().toSeconds());
     }
 
@@ -110,23 +119,28 @@ final class Messages {
 
     private static String reason(Gate.Waiting waiting) {
         String running = waiting.running().isEmpty()
-                ? "other programs use the memory"
-                : "running now: "
+                ? ""
+                : ", running now: "
                         + waiting.running().stream().map(Ticket::label).collect(Collectors.joining(", "));
         return switch (waiting.decision().outcome()) {
-            case WAIT_FOR_DIRECTORY -> "another build writes to the same directory, " + running;
-            case WAIT_FOR_TURN -> "builds ahead in the queue go first, " + running;
-            default -> "it needs " + Megabytes.format(waiting.ticket().estimate()) + " and "
-                    + Megabytes.format(waiting.decision().free()) + " is free, " + running;
+            case WAIT_FOR_DIRECTORY -> "another build writes to the same directory" + running;
+            case WAIT_FOR_TURN -> "builds ahead in the queue go first" + running;
+            default -> memory(waiting.ticket().estimate(), waiting.decision())
+                    + (running.isEmpty() ? elsewhere(waiting) : running);
         };
     }
 
-    private static String reasonName(Decision decision) {
-        return switch (decision.outcome()) {
-            case WAIT_FOR_DIRECTORY -> "directory";
-            case WAIT_FOR_TURN -> "turn";
-            default -> "memory";
-        };
+    private static String memory(long needed, Decision decision) {
+        String reserve = decision.reserve() > 0
+                ? " besides the " + Megabytes.format(decision.reserve()) + " kept in reserve"
+                : "";
+        return "it needs " + Megabytes.format(needed) + " and " + Megabytes.format(decision.free()) + " is free" + reserve;
+    }
+
+    /** Other programs are not the reason when the build would fit without the reserve. */
+    private static String elsewhere(Gate.Waiting waiting) {
+        Decision decision = waiting.decision();
+        return decision.free() + decision.reserve() < waiting.ticket().estimate() ? ", other programs use the rest" : "";
     }
 
     private String end(Decision decision) {

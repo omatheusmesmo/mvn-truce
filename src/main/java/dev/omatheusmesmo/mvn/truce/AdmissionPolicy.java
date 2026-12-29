@@ -36,16 +36,16 @@ final class AdmissionPolicy {
         long free = memory.available() - expected - reserve;
 
         if (others.stream().anyMatch(mine::hasToWaitFor)) {
-            return new Decision(Decision.Outcome.WAIT_FOR_DIRECTORY, free);
+            return new Decision(Decision.Outcome.WAIT_FOR_DIRECTORY, free, reserve);
         }
         if (mine.inside()) {
-            return new Decision(Decision.Outcome.START, free);
+            return new Decision(Decision.Outcome.START, free, reserve);
         }
         if (noneWillEnd && mine.estimate() + reserve > memory.total()) {
-            return new Decision(Decision.Outcome.START_TOO_LARGE, free);
+            return new Decision(Decision.Outcome.START_TOO_LARGE, free, reserve);
         }
         if (mine.estimate() > free) {
-            return new Decision(Decision.Outcome.WAIT_FOR_MEMORY, free);
+            return new Decision(Decision.Outcome.WAIT_FOR_MEMORY, free, reserve);
         }
         long left = free;
         for (Ticket ahead : queueBefore(mine, others)) {
@@ -55,7 +55,7 @@ final class AdmissionPolicy {
                 left -= ahead.estimate();
             }
         }
-        return new Decision(mine.estimate() <= left ? Decision.Outcome.START : Decision.Outcome.WAIT_FOR_TURN, free);
+        return new Decision(mine.estimate() <= left ? Decision.Outcome.START : Decision.Outcome.WAIT_FOR_TURN, free, reserve);
     }
 
     /**

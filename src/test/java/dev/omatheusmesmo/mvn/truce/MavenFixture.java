@@ -132,14 +132,18 @@ final class MavenFixture implements AutoCloseable {
     }
 
     /** Runs a command through the jar alone, as somebody without Maven would. */
-    Build run(Path directory, Map<String, String> environment, List<String> arguments) throws IOException {
+    Build run(Path directory, Map<String, String> environment, List<String> command) throws IOException {
+        List<String> arguments = new ArrayList<>(List.of("run", "--"));
+        arguments.addAll(command);
+        return jar(directory, environment, arguments);
+    }
+
+    Build jar(Path directory, Map<String, String> environment, List<String> arguments) throws IOException {
         List<String> command = new ArrayList<>(List.of(
                 Path.of(System.getProperty("java.home"), "bin/java").toString(),
                 "-Duser.home=" + home,
                 "-jar",
-                required("it.jar"),
-                "run",
-                "--"));
+                required("it.jar")));
         command.addAll(arguments);
         return launch(directory, environment, command);
     }

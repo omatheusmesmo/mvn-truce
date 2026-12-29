@@ -15,6 +15,7 @@ import java.util.stream.Stream;
  * One build known to the other builds of this user. The start of the process tells a build that is still alive from an
  * unrelated process that got the same id later.
  *
+ * @param waitingFor  what a build in the queue waits for, in one word, for those who look at the queue
  * @param outputs     the directories of the modules that the build writes to
  * @param longRunning whether this is a development mode, which stays open for hours and mostly waits
  * @param inside      whether another ticket already has the memory of this build, which then only needs its directories
@@ -24,6 +25,7 @@ record Ticket(
         long processStart,
         Instant queuedAt,
         Optional<Instant> startedAt,
+        Optional<String> waitingFor,
         long estimate,
         String project,
         String agent,
@@ -47,6 +49,23 @@ record Ticket(
                 processStart,
                 queuedAt,
                 Optional.of(time),
+                Optional.empty(),
+                estimate,
+                project,
+                agent,
+                workplace,
+                outputs,
+                longRunning,
+                inside);
+    }
+
+    Ticket waitingFor(String reason) {
+        return new Ticket(
+                pid,
+                processStart,
+                queuedAt,
+                startedAt,
+                Optional.of(reason),
                 estimate,
                 project,
                 agent,
@@ -63,6 +82,7 @@ record Ticket(
                 otherStart,
                 queuedAt,
                 startedAt,
+                waitingFor,
                 estimate,
                 project,
                 agent,
@@ -117,6 +137,7 @@ record Ticket(
         properties.setProperty("process-start", Long.toString(processStart));
         properties.setProperty("queued-at", queuedAt.toString());
         startedAt.ifPresent(time -> properties.setProperty("started-at", time.toString()));
+        waitingFor.ifPresent(reason -> properties.setProperty("waiting-for", reason));
         properties.setProperty("estimate-mb", Long.toString(estimate));
         properties.setProperty("project", project);
         properties.setProperty("agent", agent);
@@ -135,6 +156,7 @@ record Ticket(
                     Long.parseLong(properties.getProperty("process-start")),
                     Instant.parse(properties.getProperty("queued-at", "")),
                     Optional.ofNullable(properties.getProperty("started-at")).map(Instant::parse),
+                    Optional.ofNullable(properties.getProperty("waiting-for")),
                     Math.max(0, Long.parseLong(properties.getProperty("estimate-mb"))),
                     properties.getProperty("project", "unknown"),
                     properties.getProperty("agent", ""),

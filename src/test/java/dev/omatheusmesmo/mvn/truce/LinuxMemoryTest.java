@@ -6,6 +6,7 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Optional;
+import java.util.OptionalLong;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -42,6 +43,17 @@ class LinuxMemoryTest {
         write("cgroup/user/memory.stat", "anon 1\ninactive_file " + 500 * MEGABYTE + "\n");
 
         assertEquals(Optional.of(new MemorySnapshot(4_000, 1_500)), memory.snapshot());
+    }
+
+    @Test
+    void readsTheLimitOfAGroupOfTheUserFromAnySession() throws IOException {
+        write("proc/self/cgroup", "0::/user.slice/user-1000.slice/session-2.scope\n");
+        write(
+                "cgroup/user.slice/user-1000.slice/user@1000.service/app.slice/app-mvntruce.slice/memory.max",
+                String.valueOf(4_000 * MEGABYTE));
+
+        assertEquals(OptionalLong.of(4_000), memory.limitOfUserGroup("app-mvntruce.slice"));
+        assertEquals(OptionalLong.empty(), memory.limitOfUserGroup("app-other.slice"));
     }
 
     @Test

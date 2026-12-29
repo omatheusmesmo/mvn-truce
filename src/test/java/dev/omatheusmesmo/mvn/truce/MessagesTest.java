@@ -1,0 +1,52 @@
+package dev.omatheusmesmo.mvn.truce;
+
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import java.time.Duration;
+import java.time.Instant;
+import java.util.List;
+import java.util.Optional;
+import java.util.Set;
+
+import org.junit.jupiter.api.Test;
+
+class MessagesTest {
+
+    @Test
+    void doesNotBlameOtherProgramsWhenTheReserveIsTheReason() {
+        String text = waiting(500, 3_100);
+
+        assertTrue(text.contains("it needs 2.0 GB and 500 MB is free besides the 3.0 GB kept in reserve."), text);
+        assertTrue(text.contains(" reserve_mb=3100 "), text);
+        assertFalse(text.contains("other programs"), text);
+    }
+
+    @Test
+    void namesOtherProgramsWhenTheyUseTheMemory() {
+        assertTrue(waiting(500, 100).contains(" kept in reserve, other programs use the rest."), waiting(500, 100));
+        assertTrue(waiting(500, 0).contains("500 MB is free, other programs use the rest."), waiting(500, 0));
+    }
+
+    private static String waiting(long free, long reserve) {
+        Ticket ticket = new Ticket(
+                1,
+                0,
+                Instant.EPOCH,
+                Optional.empty(),
+                Optional.empty(),
+                2_048,
+                "shop",
+                "",
+                new Workplace("/work/shop", ""),
+                Set.of(),
+                false,
+                false);
+        return new Messages(true, TruceConfig.defaults())
+                .waiting(new Gate.Waiting(
+                        ticket,
+                        new Decision(Decision.Outcome.WAIT_FOR_MEMORY, free, reserve),
+                        List.of(),
+                        Duration.ZERO));
+    }
+}

@@ -53,7 +53,7 @@ final class MemoryLimit {
      */
     MemoryLimit(LinuxMemory memory, String group, long shared, OptionalLong own) {
         this.memory = memory;
-        this.slice = "app-" + group + ".slice";
+        this.slice = slice(group);
         this.shared = shared;
         this.own = own;
     }
@@ -116,6 +116,10 @@ final class MemoryLimit {
         arguments.addAll(properties);
         arguments.add("0");
         return call("StartTransientUnit", "ssa(sv)a(sa(sv))", arguments.toArray(String[]::new));
+    }
+
+    static String slice(String group) {
+        return "app-" + group + ".slice";
     }
 
     private static String scope(String pid) {

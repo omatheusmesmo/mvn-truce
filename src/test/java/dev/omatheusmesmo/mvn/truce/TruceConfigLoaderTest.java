@@ -158,6 +158,12 @@ class TruceConfigLoaderTest {
         assertEquals(List.of(), settings(Map.of("truce.report", "on"), Map.of()).warnings());
     }
 
+    @ParameterizedTest
+    @CsvSource({"auto, true, false", "auto, 1, false", "auto, false, true", "auto, '', true", "on, true, true", "off, '', false"})
+    void isOffInContinuousIntegrationUnlessTheVariableSaysNo(String mode, String variable, boolean active) {
+        assertEquals(active, load(Map.of("truce.mode", mode), Map.of()).activeIn(Map.of("CI", variable)));
+    }
+
     private TruceConfig load(Map<String, String> commandLine, Map<String, String> environment) {
         return settings(commandLine, environment).config();
     }

@@ -21,7 +21,6 @@ import java.util.Set;
  */
 final class RunCommand {
 
-    private static final int WRONG_USAGE = 64;
     private static final int REFUSED = 75;
     private static final int NOT_FOUND = 127;
     private static final int KILLED = 137;
@@ -41,12 +40,8 @@ final class RunCommand {
     }
 
     /** Returns the exit code. */
-    static int main(List<String> arguments) throws InterruptedException {
-        if (arguments.size() < 2 || !arguments.get(0).equals("--")) {
-            System.err.println("Usage: java -jar mvn-truce.jar run -- <command> [arguments]");
-            return WRONG_USAGE;
-        }
-        return new RunCommand(arguments.subList(1, arguments.size()), Workplace.realPath(Path.of(""))).run();
+    static int run(List<String> command) throws InterruptedException {
+        return new RunCommand(command, Workplace.realPath(Path.of(""))).run();
     }
 
     private int run() throws InterruptedException {

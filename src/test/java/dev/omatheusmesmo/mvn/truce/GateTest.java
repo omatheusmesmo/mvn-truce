@@ -93,6 +93,15 @@ class GateTest {
     }
 
     @Test
+    void theQueueShowsWhyABuildWaits() throws Exception {
+        List<Optional<String>> reasons = new ArrayList<>();
+
+        gate(() -> NO_ROOM, "fail").enter(ticketOf(ProcessHandle.current()), waiting -> reasons.add(alive().get(0).waitingFor()));
+
+        assertEquals(List.of(Optional.of("memory")), reasons);
+    }
+
+    @Test
     void doesNotStartWithoutRoomRightAfterAnotherBuild() throws Exception {
         store.save(ticketOf(other.toHandle()).started(Instant.now()));
         endOtherAfter(MAX_WAIT.multipliedBy(3));
@@ -162,6 +171,7 @@ class GateTest {
                 process.pid(),
                 ProcessTable.start(process.pid()).orElseThrow(),
                 Instant.parse("2026-12-28T12:00:00Z"),
+                Optional.empty(),
                 Optional.empty(),
                 2_000,
                 "sample",

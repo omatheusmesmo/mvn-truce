@@ -5,11 +5,15 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Optional;
+import java.util.OptionalLong;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 /** Reads what the kernel reports, from {@code /proc} and the version 2 control groups. */
 final class LinuxMemory {
 
     private static final long BYTES_PER_MEGABYTE = 1024L * 1024;
+    private static final Pattern USER = Pattern.compile("user-(\\d+)\\.slice");
 
     private final Path proc;
     private final Path controlGroups;
@@ -55,6 +59,22 @@ final class LinuxMemory {
     /** Empty when the process is gone or the system has no version 2 control groups. */
     Optional<Path> controlGroup(long pid) {
         return controlGroupOf(Long.toString(pid));
+    }
+
+    /**
+     * Megabytes that a group of the user may take, as it is in force now. Empty when the group does not exist, for
+     * example because no build has used it since the computer started.
+     */
+    OptionalLong limitOfUserGroup(String name) {
+        for (Path group = ownControlGroup(); inside(group); group = group.getParent()) {
+            Matcher user = USER.matcher(group.getFileName().toString());
+            if (user.matches()) {
+                Path manager = group.resolve("user@" + user.group(1) + ".service");
+                long limit = number(manager.resolve("app.slice").resolve(name).resolve("memory.max"));
+                return limit > 0 ? OptionalLong.of(limit / BYTES_PER_MEGABYTE) : OptionalLong.empty();
+            }
+        }
+        return OptionalLong.empty();
     }
 
     /** How many processes of the control group the kernel ended for lack of memory, whoever had none left. */

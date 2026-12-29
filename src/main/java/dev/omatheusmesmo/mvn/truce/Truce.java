@@ -60,7 +60,7 @@ final class Truce {
         LinuxMemory memory = new LinuxMemory();
         Optional<MemorySnapshot> before = memory.snapshot();
         TicketStore store = new TicketStore(TruceHome.directory());
-        if (disabled(config, environment) || before.isEmpty()) {
+        if (!config.activeIn(environment) || before.isEmpty()) {
             return Optional.empty();
         }
         List<Ticket> enclosing = store.enclosing(ProcessHandle.current());
@@ -102,6 +102,7 @@ final class Truce {
                 pid,
                 ProcessTable.start(pid).orElseThrow(),
                 Instant.now(),
+                Optional.empty(),
                 Optional.empty(),
                 inside ? 0 : config.estimateOf(history.estimate(work.kind()).orElse(config.defaultEstimate())),
                 work.name(),
@@ -146,10 +147,6 @@ final class Truce {
         }
         MemoryLimit limit = new MemoryLimit(memory, config.group(), shared, config.limitSize());
         return config.limit() && limit.prepare() ? Optional.of(limit) : Optional.empty();
-    }
-
-    private static boolean disabled(TruceConfig config, Map<String, String> environment) {
-        return config.mode() == TruceMode.OFF || config.mode() == TruceMode.AUTO && environment.containsKey("CI");
     }
 
     /**

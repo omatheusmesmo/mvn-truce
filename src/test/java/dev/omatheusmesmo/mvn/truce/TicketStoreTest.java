@@ -54,7 +54,7 @@ class TicketStoreTest {
     void anotherProcessWithTheSameIdDoesNotCount() throws IOException {
         Ticket own = ticketOf(ProcessHandle.current());
         store.save(new Ticket(
-                own.pid(), own.processStart() - 1, own.queuedAt(), Optional.empty(), 1, "old", "", own.workplace(), Set.of(), false, false));
+                own.pid(), own.processStart() - 1, own.queuedAt(), Optional.empty(), Optional.empty(), 1, "old", "", own.workplace(), Set.of(), false, false));
 
         assertEquals(List.of(), store.alive());
     }
@@ -138,6 +138,7 @@ class TicketStoreTest {
                 command.processStart(),
                 command.queuedAt(),
                 Optional.empty(),
+                Optional.empty(),
                 0,
                 "sample",
                 "",
@@ -185,6 +186,7 @@ class TicketStoreTest {
                 process.pid(),
                 ProcessTable.start(process.pid()).orElseThrow(),
                 Instant.parse("2026-12-28T12:00:00Z"),
+                Optional.empty(),
                 Optional.empty(),
                 100,
                 "sample",

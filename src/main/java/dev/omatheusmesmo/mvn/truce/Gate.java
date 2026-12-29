@@ -54,13 +54,16 @@ final class Gate {
         return ticket;
     }
 
-    private Passage queue(Ticket ticket, Consumer<Waiting> onWaiting) throws IOException, InterruptedException {
+    private Passage queue(Ticket queued, Consumer<Waiting> onWaiting) throws IOException, InterruptedException {
         long began = System.nanoTime();
         Duration nextNotice = Duration.ZERO;
         boolean announced = false;
+        Ticket ticket = queued;
         while (true) {
             Duration waited = Duration.ofNanos(System.nanoTime() - began);
-            Attempt attempt = store.exclusively(() -> attempt(ticket, waited));
+            Ticket mine = ticket;
+            Attempt attempt = store.exclusively(() -> attempt(mine, waited));
+            ticket = attempt.ticket();
             if (attempt.result().isPresent()) {
                 return new Passage(attempt.ticket(), attempt.result().get(), waited, attempt.decision(), announced);
             }
@@ -86,7 +89,14 @@ final class Gate {
             store.save(started);
             return new Attempt(result, decision, List.of(), started);
         }
-        return new Attempt(result, decision, inTheWay(ticket, others, decision), ticket);
+        return new Attempt(result, decision, inTheWay(ticket, others, decision), explained(ticket, decision));
+    }
+
+    /** Writes only when the reason changes, since every waiting build comes here once per second. */
+    private Ticket explained(Ticket ticket, Decision decision) throws IOException {
+        return ticket.waitingFor().equals(Optional.of(decision.reason()))
+                ? ticket
+                : save(ticket.waitingFor(decision.reason()));
     }
 
     private static List<Ticket> inTheWay(Ticket ticket, List<Ticket> others, Decision decision) {

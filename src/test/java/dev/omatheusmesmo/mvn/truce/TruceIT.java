@@ -333,6 +333,19 @@ class TruceIT {
     }
 
     @Test
+    void theJarExplainsItselfAndRefusesWhatItDoesNotKnow() throws Exception {
+        MavenFixture.Build help = maven.jar(directory, PERSON, List.of("--help"));
+        assertEquals(0, help.exitCode(), help.output());
+        assertTrue(help.output().startsWith("Usage: "), help.output());
+
+        for (List<String> wrong : List.of(List.of("--jsno"), List.of("run", "true"), List.of("run", "--"))) {
+            MavenFixture.Build build = maven.jar(directory, PERSON, wrong);
+            assertEquals(2, build.exitCode(), build.output());
+            assertTrue(build.output().startsWith("Usage: "), build.output());
+        }
+    }
+
+    @Test
     void aStoppedCommandLeavesNothingBehind() throws Exception {
         Files.writeString(directory.resolve("stay.sh"), "sleep 300 &\necho child $!\nwait\n");
         MavenFixture.Build build = maven.run(directory, PERSON, List.of("sh", "stay.sh"));
