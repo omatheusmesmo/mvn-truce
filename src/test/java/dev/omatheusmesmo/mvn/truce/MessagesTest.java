@@ -32,7 +32,9 @@ class MessagesTest {
         Ticket ticket = new Ticket(
                 1,
                 0,
+                "kind",
                 Instant.EPOCH,
+                Duration.ZERO,
                 Optional.empty(),
                 Optional.empty(),
                 2_048,
@@ -48,6 +50,7 @@ class MessagesTest {
                         new Decision(Decision.Outcome.WAIT_FOR_MEMORY, free, reserve),
                         List.of(),
                         Duration.ZERO,
+                        true,
                         Optional.empty()));
     }
 }

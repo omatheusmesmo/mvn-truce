@@ -7,6 +7,7 @@ import java.io.IOException;
 import java.io.PrintStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.Optional;
 import java.util.OptionalLong;
@@ -40,7 +41,7 @@ class StatusCommandTest {
 
     @Test
     void showsTheSharedLimitAndWhyABuildWaits() throws IOException {
-        Ticket ticket = ownTicket(Optional.empty()).waitingFor("directory");
+        Ticket ticket = ownTicket(Optional.empty()).waiting("directory", Duration.ZERO);
         new TicketStore(home).save(ticket);
 
         assertTrue(print(true).contains("\"shared_limit_mb\":null,"), print(true));
@@ -61,7 +62,9 @@ class StatusCommandTest {
         return new Ticket(
                 process.pid(),
                 ProcessTable.start(process.pid()).orElseThrow(),
+                "kind",
                 Instant.now(),
+                Duration.ZERO,
                 startedAt,
                 Optional.empty(),
                 2_000,

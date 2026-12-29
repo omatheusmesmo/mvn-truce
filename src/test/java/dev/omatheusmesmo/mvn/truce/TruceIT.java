@@ -12,6 +12,7 @@ import java.nio.charset.Charset;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.Callable;
@@ -242,6 +243,46 @@ class TruceIT {
         assertEquals(0, second.exitCode(), second.output());
         assertFalse(second.output().contains("Starting after waiting"), second.output());
         assertTrue(second.output().contains("[mvn-truce] Started after waiting "), second.output());
+    }
+
+    @Test
+    void aBuildThatWasStoppedWhileItWaitedGetsItsPlaceBack() throws Exception {
+        Path project = maven.project("sample", "");
+        String back = "This build is back in the place in the queue that it had before it was stopped";
+        Instant arrived = null;
+        for (boolean kill : List.of(false, true, true)) {
+            MavenFixture.Build build = maven.start(project, AGENT, noRoom());
+            build.awaitOutput("Queued and not started yet");
+            assertEquals(arrived != null, build.output().contains(back), build.output());
+            Ticket ticket = new TicketStore(maven.truceHome()).alive().get(0);
+            assertEquals(arrived == null ? ticket.queuedAt() : arrived, ticket.queuedAt());
+            arrived = ticket.queuedAt();
+            if (kill) {
+                build.process().destroyForcibly().waitFor();
+            } else {
+                build.process().destroy();
+                build.process().waitFor();
+            }
+        }
+
+        MavenFixture.Build other = maven.start(maven.project("other", ""), AGENT, noRoom("-Dtruce.max-wait=PT1S"));
+
+        assertEquals(0, other.exitCode(), other.output());
+        assertFalse(other.output().contains(back), other.output());
+    }
+
+    @Test
+    void aCommandThatWasStoppedWhileItWaitedGetsItsPlaceBack() throws Exception {
+        maven.settings("truce.default-estimate=512M", "truce.reserve=" + (memory().total() - 512) + "M");
+        MavenFixture.Build first = maven.run(directory, AGENT, List.of("true"));
+        first.awaitOutput("Queued and not started yet");
+        first.process().destroy();
+        first.process().waitFor();
+
+        MavenFixture.Build second = maven.run(directory, AGENT, List.of("true"));
+
+        second.awaitOutput("Queued and not started yet");
+        assertTrue(second.output().contains("place=kept waited_s="), second.output());
     }
 
     @Test

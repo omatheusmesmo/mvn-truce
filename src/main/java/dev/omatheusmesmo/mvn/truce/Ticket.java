@@ -15,6 +15,8 @@ import java.util.stream.Stream;
  * One build known to the other builds of this user. The start of the process tells a build that is still alive from an
  * unrelated process that got the same id later.
  *
+ * @param kind        what two builds have in common when one repeats the other
+ * @param waited      how long the build had waited when this was written, also before it was stopped and started again
  * @param waitingFor  what a build in the queue waits for, in one word, for those who look at the queue
  * @param outputs     the directories of the modules that the build writes to
  * @param longRunning whether this is a development mode, which stays open for hours and mostly waits
@@ -23,7 +25,9 @@ import java.util.stream.Stream;
 record Ticket(
         long pid,
         long processStart,
+        String kind,
         Instant queuedAt,
+        Duration waited,
         Optional<Instant> startedAt,
         Optional<String> waitingFor,
         long estimate,
@@ -44,45 +48,38 @@ record Ticket(
             .thenComparing(ARRIVAL);
 
     Ticket started(Instant time) {
-        return new Ticket(
-                pid,
-                processStart,
-                queuedAt,
-                Optional.of(time),
-                Optional.empty(),
-                estimate,
-                project,
-                agent,
-                workplace,
-                outputs,
-                longRunning,
-                inside);
+        return with(pid, processStart, queuedAt, waited, Optional.of(time), Optional.empty());
     }
 
-    Ticket waitingFor(String reason) {
-        return new Ticket(
-                pid,
-                processStart,
-                queuedAt,
-                startedAt,
-                Optional.of(reason),
-                estimate,
-                project,
-                agent,
-                workplace,
-                outputs,
-                longRunning,
-                inside);
+    Ticket waiting(String reason, Duration soFar) {
+        return with(pid, processStart, queuedAt, soFar, startedAt, Optional.of(reason));
     }
 
     /** The same place in the queue for another process. */
     Ticket heldBy(long otherPid, long otherStart) {
+        return with(otherPid, otherStart, queuedAt, waited, startedAt, waitingFor);
+    }
+
+    /** This build in the place of one that was stopped while it waited. */
+    Ticket inPlaceOf(Ticket stopped) {
+        return with(pid, processStart, stopped.queuedAt, stopped.waited, startedAt, waitingFor);
+    }
+
+    private Ticket with(
+            long newPid,
+            long newProcessStart,
+            Instant newQueuedAt,
+            Duration newWaited,
+            Optional<Instant> newStartedAt,
+            Optional<String> newWaitingFor) {
         return new Ticket(
-                otherPid,
-                otherStart,
-                queuedAt,
-                startedAt,
-                waitingFor,
+                newPid,
+                newProcessStart,
+                kind,
+                newQueuedAt,
+                newWaited,
+                newStartedAt,
+                newWaitingFor,
                 estimate,
                 project,
                 agent,
@@ -90,6 +87,20 @@ record Ticket(
                 outputs,
                 longRunning,
                 inside);
+    }
+
+    /** Whether this is the same build again, started in the same place. */
+    boolean repeats(Ticket other) {
+        return !kind.isEmpty()
+                && inside == other.inside
+                && kind.equals(other.kind)
+                && workplace.directory().equals(other.workplace.directory())
+                && outputs.equals(other.outputs);
+    }
+
+    /** Whether a build that is stopped now can come back to its place. */
+    boolean waitsForItsTurn() {
+        return !running() && !inside;
     }
 
     /** A command and the Maven inside it can be the same process, and each has a ticket. */
@@ -135,7 +146,9 @@ record Ticket(
         Properties properties = new Properties();
         properties.setProperty("pid", Long.toString(pid));
         properties.setProperty("process-start", Long.toString(processStart));
+        properties.setProperty("kind", kind);
         properties.setProperty("queued-at", queuedAt.toString());
+        properties.setProperty("waited", waited.toString());
         startedAt.ifPresent(time -> properties.setProperty("started-at", time.toString()));
         waitingFor.ifPresent(reason -> properties.setProperty("waiting-for", reason));
         properties.setProperty("estimate-mb", Long.toString(estimate));
@@ -154,7 +167,9 @@ record Ticket(
             return Optional.of(new Ticket(
                     Long.parseLong(properties.getProperty("pid")),
                     Long.parseLong(properties.getProperty("process-start")),
+                    properties.getProperty("kind", ""),
                     Instant.parse(properties.getProperty("queued-at", "")),
+                    Duration.parse(properties.getProperty("waited", "PT0S")),
                     Optional.ofNullable(properties.getProperty("started-at")).map(Instant::parse),
                     Optional.ofNullable(properties.getProperty("waiting-for")),
                     Math.max(0, Long.parseLong(properties.getProperty("estimate-mb"))),

@@ -186,7 +186,9 @@ class AdmissionPolicyTest {
         return new Ticket(
                 pid,
                 0,
+                "kind",
                 NOW,
+                Duration.ZERO,
                 Optional.empty(),
                 Optional.empty(),
                 0,
@@ -230,7 +232,9 @@ class AdmissionPolicyTest {
         return new Ticket(
                 pid,
                 0,
+                "kind",
                 NOW.minus(Duration.ofSeconds(secondsAgo)),
+                Duration.ZERO,
                 Optional.empty(),
                 Optional.empty(),
                 estimate,

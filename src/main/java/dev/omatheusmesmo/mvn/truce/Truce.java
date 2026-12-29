@@ -25,7 +25,6 @@ final class Truce {
     private final Output output;
     private final List<String> warnings;
     private final boolean inside;
-    private volatile Ticket waiting;
 
     private Truce(
             TruceConfig config,
@@ -78,14 +77,6 @@ final class Truce {
                 !enclosing.isEmpty()));
     }
 
-    /** For a build that ends, or goes on without the queue, before it was let in. */
-    void leave() throws IOException {
-        Ticket mine = waiting;
-        if (mine != null) {
-            store.remove(mine);
-        }
-    }
-
     /** Whether a build that already has the memory started this one, which then waits only for its directories. */
     boolean inside() {
         return inside;
@@ -101,7 +92,9 @@ final class Truce {
         Ticket ticket = new Ticket(
                 pid,
                 ProcessTable.start(pid).orElseThrow(),
+                work.kind().key(),
                 Instant.now(),
+                Duration.ZERO,
                 Optional.empty(),
                 Optional.empty(),
                 inside ? 0 : history.estimate(work.kind()).orElse(config.defaultEstimate()),
@@ -111,7 +104,6 @@ final class Truce {
                 work.outputs(),
                 work.kind().longRunning(),
                 inside);
-        waiting = ticket;
         Gate gate = new Gate(
                 store,
                 new AdmissionPolicy(config.reserveOf(before.total())),
@@ -119,7 +111,18 @@ final class Truce {
                 memory::treeUsage,
                 config,
                 PAUSE);
-        Gate.Passage passage = gate.enter(ticket, waiting -> output.warn(messages.waiting(waiting)));
+        Gate.Passage passage = gate.enter(ticket, new Gate.Observer() {
+
+            @Override
+            public void waits(Gate.Waiting waiting) {
+                output.warn(messages.waiting(waiting));
+            }
+
+            @Override
+            public void returned(Duration waitedBefore) {
+                output.warn(messages.returned(waitedBefore));
+            }
+        });
 
         if (passage.result() == Gate.Result.REFUSED) {
             throw new NotStartedException(messages.timedOut(passage));

@@ -54,7 +54,7 @@ class TicketStoreTest {
     void anotherProcessWithTheSameIdDoesNotCount() throws IOException {
         Ticket own = ticketOf(ProcessHandle.current());
         store.save(new Ticket(
-                own.pid(), own.processStart() - 1, own.queuedAt(), Optional.empty(), Optional.empty(), 1, "old", "", own.workplace(), Set.of(), false, false));
+                own.pid(), own.processStart() - 1, "kind", own.queuedAt(), Duration.ZERO, Optional.empty(), Optional.empty(), 1, "old", "", own.workplace(), Set.of(), false, false));
 
         assertEquals(List.of(), store.alive());
     }
@@ -62,7 +62,7 @@ class TicketStoreTest {
     @Test
     void deletesTheFileOfAKilledBuildAtOnce() throws Exception {
         Process process = new ProcessBuilder("sleep", "60").start();
-        Ticket ticket = ticketOf(process.toHandle());
+        Ticket ticket = ticketOf(process.toHandle()).started(Instant.now());
         store.save(ticket);
         store.clean(Instant.now().plus(Duration.ofDays(2)));
         assertEquals(List.of(ticket), store.alive());
@@ -70,6 +70,26 @@ class TicketStoreTest {
         process.destroyForcibly().waitFor();
 
         store.clean(Instant.now());
+        assertEquals(List.of(), PropertyFiles.list(home.resolve("builds")));
+    }
+
+    @Test
+    void aWaitingBuildThatWasKilledKeepsItsPlaceForAWhile() throws Exception {
+        Process process = new ProcessBuilder("sleep", "60").start();
+        Ticket ticket = ticketOf(process.toHandle());
+        store.save(ticket);
+        Ticket again = ticketOf(ProcessHandle.current());
+        assertEquals(Optional.empty(), store.placeOf(again, Instant.now()));
+
+        process.destroyForcibly().waitFor();
+
+        store.clean(Instant.now());
+        assertEquals(List.of(), store.alive());
+        assertEquals(Optional.of(ticket), store.placeOf(again, Instant.now()));
+        assertEquals(Optional.empty(), store.placeOf(inside(again), Instant.now()));
+        Instant later = Instant.now().plus(TicketStore.PLACE_KEPT);
+        assertEquals(Optional.empty(), store.placeOf(again, later));
+        store.clean(later);
         assertEquals(List.of(), PropertyFiles.list(home.resolve("builds")));
     }
 
@@ -133,19 +153,7 @@ class TicketStoreTest {
     @Test
     void aCommandAndTheMavenInsideItCanBeOneProcess() throws IOException {
         Ticket command = ticketOf(ProcessHandle.current());
-        Ticket maven = new Ticket(
-                command.pid(),
-                command.processStart(),
-                command.queuedAt(),
-                Optional.empty(),
-                Optional.empty(),
-                0,
-                "sample",
-                "",
-                command.workplace(),
-                command.outputs(),
-                false,
-                true);
+        Ticket maven = inside(command);
         store.save(command);
         store.save(maven);
         assertEquals(Set.of(command, maven), Set.copyOf(store.alive()));
@@ -181,11 +189,31 @@ class TicketStoreTest {
         }
     }
 
+    private static Ticket inside(Ticket command) {
+        return new Ticket(
+                command.pid(),
+                command.processStart(),
+                command.kind(),
+                command.queuedAt(),
+                Duration.ZERO,
+                Optional.empty(),
+                Optional.empty(),
+                0,
+                "sample",
+                "",
+                command.workplace(),
+                command.outputs(),
+                false,
+                true);
+    }
+
     private static Ticket ticketOf(ProcessHandle process) {
         return new Ticket(
                 process.pid(),
                 ProcessTable.start(process.pid()).orElseThrow(),
+                "kind",
                 Instant.parse("2026-12-28T12:00:00Z"),
+                Duration.ZERO,
                 Optional.empty(),
                 Optional.empty(),
                 100,

@@ -8,7 +8,6 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.ThreadLocalRandom;
-import java.util.function.Consumer;
 import java.util.function.Function;
 import java.util.function.Supplier;
 import java.util.stream.Collectors;
@@ -23,6 +22,9 @@ import java.util.stream.Collectors;
 final class Gate {
 
     private static final Duration REMINDER = Duration.ofMinutes(1);
+
+    /** How much of its waiting time a build can lose when it is stopped and started again. */
+    private static final Duration RECORDED = Duration.ofSeconds(5);
 
     private final TicketStore store;
     private final AdmissionPolicy policy;
@@ -49,11 +51,11 @@ final class Gate {
         this.pause = pause;
     }
 
-    /** Leaves a ticket only for a build that starts. */
-    Passage enter(Ticket ticket, Consumer<Waiting> onWaiting) throws IOException, InterruptedException {
+    /** Leaves a ticket only for a build that starts, or for one that is stopped while it waits. */
+    Passage enter(Ticket ticket, Observer observer) throws IOException, InterruptedException {
         boolean started = false;
         try {
-            Passage passage = new Visit(ticket).queue(onWaiting);
+            Passage passage = new Visit(ticket).queue(observer);
             started = passage.result() != Result.REFUSED;
             return passage;
         } finally {
@@ -69,25 +71,31 @@ final class Gate {
         private final long began = System.nanoTime();
         private Ticket ticket;
         private boolean decidedBefore;
+        private boolean returned;
+        private Duration earlier = Duration.ZERO;
         private Optional<TicketStore.LockedException> locked = Optional.empty();
 
         Visit(Ticket ticket) {
             this.ticket = ticket;
         }
 
-        Passage queue(Consumer<Waiting> onWaiting) throws IOException, InterruptedException {
+        Passage queue(Observer observer) throws IOException, InterruptedException {
             Duration nextNotice = Duration.ZERO;
             boolean announced = false;
             while (true) {
+                boolean returnedBefore = returned;
                 Attempt attempt = attempt();
                 Duration waited = waited();
+                if (returned && !returnedBefore) {
+                    observer.returned(earlier);
+                }
                 if (attempt.result().isPresent()) {
                     return new Passage(
                             ticket, attempt.result().get(), waited, attempt.decision(), announced, lockHolder());
                 }
                 if (waited.compareTo(nextNotice) >= 0) {
-                    onWaiting.accept(
-                            new Waiting(ticket, attempt.decision(), attempt.running(), waited, lockHolder()));
+                    observer.waits(new Waiting(
+                            ticket, attempt.decision(), attempt.running(), waited, !announced, lockHolder()));
                     announced = true;
                     nextNotice = waited.plus(REMINDER);
                 }
@@ -115,6 +123,9 @@ final class Gate {
             Instant now = Instant.now();
             if (locked.isEmpty()) {
                 store.clean(now);
+                if (!decidedBefore) {
+                    takePlaceBack(now);
+                }
             }
             List<Ticket> others = others();
             Decision decision = policy.decide(ticket, others, memory.get(), used, now);
@@ -137,6 +148,18 @@ final class Gate {
             return new Attempt(result, decision, inTheWay(ticket, others, decision));
         }
 
+        /** Only once, since the file that kept the place is gone afterwards. */
+        private void takePlaceBack(Instant now) throws IOException {
+            Optional<Ticket> place = store.placeOf(ticket, now);
+            if (place.isPresent()) {
+                store.remove(place.get());
+                ticket = ticket.inPlaceOf(place.get());
+                store.save(ticket);
+                earlier = ticket.waited();
+                returned = true;
+            }
+        }
+
         /**
          * Without the lock two builds can decide at the same time, and a process that was suspended can go on with an
          * old decision. So a build first says that it has its directories, and then looks whether another one does.
@@ -153,10 +176,12 @@ final class Gate {
             return true;
         }
 
-        /** Writes only when the reason changes, since every waiting build comes here once per second. */
+        /** Does not write each time, since every waiting build comes here once per second. */
         private void explain(Decision decision) throws IOException {
-            if (!ticket.waitingFor().equals(Optional.of(decision.reason()))) {
-                ticket = ticket.waitingFor(decision.reason());
+            Duration waited = waited();
+            if (!ticket.waitingFor().equals(Optional.of(decision.reason()))
+                    || waited.minus(ticket.waited()).compareTo(RECORDED) >= 0) {
+                ticket = ticket.waiting(decision.reason(), waited);
                 store.save(ticket);
             }
         }
@@ -179,7 +204,7 @@ final class Gate {
         }
 
         private Duration waited() {
-            return Duration.ofNanos(System.nanoTime() - began);
+            return earlier.plusNanos(System.nanoTime() - began);
         }
 
         private Optional<String> lockHolder() {
@@ -231,14 +256,32 @@ final class Gate {
 
     /**
      * @param running    the builds that this one waits for
+     * @param first      whether nobody was told before
      * @param lockHolder who keeps the queue from deciding
      */
     record Waiting(
-            Ticket ticket, Decision decision, List<Ticket> running, Duration waited, Optional<String> lockHolder) {
+            Ticket ticket,
+            Decision decision,
+            List<Ticket> running,
+            Duration waited,
+            boolean first,
+            Optional<String> lockHolder) {
+    }
+
+    /** Somebody who wants to know what happens to a build in the queue. */
+    @FunctionalInterface
+    interface Observer {
+
+        void waits(Waiting waiting);
+
+        /** The build has the place back that it had before it was stopped. */
+        default void returned(Duration waitedBefore) {
+        }
     }
 
     /**
      * @param ticket     as the other builds see it now
+     * @param waited     includes the time before the build was stopped and started again
      * @param announced  whether somebody was told that the build waits
      * @param lockHolder who keeps the queue from deciding
      */

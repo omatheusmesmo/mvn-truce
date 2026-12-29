@@ -236,6 +236,70 @@ class GateTest {
                 enter(inSharedDirectory(ProcessHandle.current()), () -> ROOM, "fail").result());
     }
 
+    @Test
+    void theSameBuildTakesItsPlaceBackOnce() throws Exception {
+        leavePlace(in("/work/shop", other.toHandle()).waiting("memory", MAX_WAIT.multipliedBy(10)));
+        Ticket again = in("/work/shop", ProcessHandle.current(), ARRIVED.plusSeconds(100));
+        List<Duration> returned = new ArrayList<>();
+        Gate.Observer observer = new Gate.Observer() {
+
+            @Override
+            public void waits(Gate.Waiting waiting) {
+                throw new IllegalStateException("has already waited long enough");
+            }
+
+            @Override
+            public void returned(Duration waitedBefore) {
+                returned.add(waitedBefore);
+            }
+        };
+
+        Gate.Passage passage = gate(() -> NO_ROOM, "run").enter(again, observer);
+
+        assertEquals(List.of(MAX_WAIT.multipliedBy(10)), returned);
+        assertEquals(Gate.Result.FORCED, passage.result());
+        assertEquals(ARRIVED, passage.ticket().queuedAt());
+        assertTrue(passage.waited().compareTo(MAX_WAIT.multipliedBy(11)) < 0);
+        store.remove(again);
+        assertEquals(again.queuedAt(), enter(again, () -> ROOM, "run").ticket().queuedAt());
+    }
+
+    @Test
+    void anotherBuildDoesNotGetThePlace() throws Exception {
+        leavePlace(in("/work/shop", other.toHandle()));
+        Ticket elsewhere = in("/work/shop-fix", ProcessHandle.current(), ARRIVED.plusSeconds(100));
+
+        assertEquals(elsewhere.queuedAt(), enter(elsewhere, () -> ROOM, "run").ticket().queuedAt());
+    }
+
+    @Test
+    void aPlaceThatWasLeftHoldsNobodyBack() throws Exception {
+        leavePlace(in("/work/shop", other.toHandle()));
+
+        assertEquals(
+                Gate.Result.ADMITTED,
+                enter(ticketOf(ProcessHandle.current()), () -> ROOM_FOR_ONE, "fail").result());
+    }
+
+    @Test
+    void aWaitingBuildRecordsHowLongItHasWaited() throws Exception {
+        AtomicReference<Duration> waited = new AtomicReference<>(Duration.ZERO);
+        store.save(inSharedDirectory(other.toHandle()).started(Instant.now()));
+        CompletableFuture.delayedExecutor(5_500, TimeUnit.MILLISECONDS).execute(() -> {
+            waited.set(alive().stream().filter(ticket -> !ticket.running()).findFirst().orElseThrow().waited());
+            other.destroyForcibly();
+        });
+
+        enter(inSharedDirectory(ProcessHandle.current()), () -> ROOM, "run");
+
+        assertTrue(waited.get().toSeconds() >= 5, waited.get().toString());
+    }
+
+    private void leavePlace(Ticket ticket) throws IOException {
+        store.save(ticket);
+        other.destroyForcibly().onExit().join();
+    }
+
     private void signal(String name) throws IOException, InterruptedException {
         new ProcessBuilder("kill", "-" + name, Long.toString(other.pid())).start().waitFor();
         long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
@@ -295,7 +359,9 @@ class GateTest {
         return new Ticket(
                 process.pid(),
                 ProcessTable.start(process.pid()).orElseThrow(),
+                "kind",
                 queuedAt,
+                Duration.ZERO,
                 Optional.empty(),
                 Optional.empty(),
                 2_000,

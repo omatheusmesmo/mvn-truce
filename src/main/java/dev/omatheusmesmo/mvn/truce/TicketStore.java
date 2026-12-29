@@ -18,12 +18,15 @@ import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
 /**
- * The builds of this user, one file each. A build that was killed leaves a file that nobody counts. Neither does a build
+ * The builds of this user, one file each. A build that was killed leaves a file that nobody counts. When it was still
+ * waiting, the file keeps its place for a while, because coding agents stop a command that takes long and start it
+ * again. Neither does a build
  * count for the ones in another process id namespace, which cannot tell whether it still runs.
  */
 final class TicketStore {
 
     private static final Duration ABANDONED = Duration.ofDays(1);
+    static final Duration PLACE_KEPT = Duration.ofMinutes(5);
     private static final Duration LONGEST_LOCK = Duration.ofSeconds(10);
     private static final long LOCK_PAUSE_MILLIS = 10;
 
@@ -107,10 +110,24 @@ final class TicketStore {
     void clean(Instant now) throws IOException {
         for (Path file : PropertyFiles.list(directory)) {
             Optional<Ticket> ticket = read(file);
-            if (ticket.isPresent() ? !ticket.get().alive() : isOld(file, now)) {
+            boolean useless = ticket.isPresent()
+                    ? !ticket.get().alive() && !(ticket.get().waitsForItsTurn() && writtenWithin(PLACE_KEPT, file, now))
+                    : !writtenWithin(ABANDONED, file, now);
+            if (useless) {
                 delete(file);
             }
         }
+    }
+
+    /** The oldest place that the same build left when it was stopped before its turn came. */
+    Optional<Ticket> placeOf(Ticket build, Instant now) throws IOException {
+        List<Ticket> places = new ArrayList<>();
+        for (Path file : PropertyFiles.list(directory)) {
+            read(file).filter(ticket -> ticket.waitsForItsTurn() && build.repeats(ticket) && !ticket.alive())
+                    .filter(ticket -> writtenWithin(PLACE_KEPT, file, now))
+                    .ifPresent(places::add);
+        }
+        return places.stream().min(Ticket.ARRIVAL);
     }
 
     private Optional<Ticket> alive(Path file) {
@@ -125,11 +142,12 @@ final class TicketStore {
     }
 
     /** Another build can delete the file at any time. */
-    private static boolean isOld(Path file, Instant now) {
+    private static boolean writtenWithin(Duration period, Path file, Instant now) {
         try {
-            return Files.getLastModifiedTime(file).toInstant().plus(ABANDONED).isBefore(now);
+            Instant written = Files.getLastModifiedTime(file).toInstant();
+            return Duration.between(written, now).abs().compareTo(period) < 0;
         } catch (IOException e) {
-            return false;
+            return true;
         }
     }
 

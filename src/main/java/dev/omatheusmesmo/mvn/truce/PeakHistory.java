@@ -1,14 +1,12 @@
 package dev.omatheusmesmo.mvn.truce;
 
 import java.io.IOException;
-import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
 import java.util.OptionalLong;
 import java.util.Properties;
-import java.util.UUID;
 import java.util.stream.Collectors;
 import java.util.stream.LongStream;
 import java.util.stream.Stream;
@@ -83,8 +81,6 @@ final class PeakHistory {
     }
 
     private Path file(BuildKind kind) {
-        String key = kind.project() + "\n" + kind.description();
-        return directory.resolve(
-                UUID.nameUUIDFromBytes(key.getBytes(StandardCharsets.UTF_8)) + PropertyFiles.SUFFIX);
+        return directory.resolve(kind.key() + PropertyFiles.SUFFIX);
     }
 }

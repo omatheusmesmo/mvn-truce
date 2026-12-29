@@ -23,7 +23,7 @@ Other programs count too, because the decision uses the memory of the whole comp
 - Worktrees are separate directories, so their builds run together, and they share what was learned about the project.
 - A development mode, such as `quarkus:dev`, stays open for hours. It does not hold its directory, keeps memory free for itself only during its first minute, and no build waits for it to end. When it starts with a phase, as in `clean quarkus:dev`, it waits for its directory first.
 - A waiting build that is suspended with Ctrl-Z holds nobody back, and takes part again when it continues. A running one keeps its directory and its memory.
-- A build that was killed gives its place back at once.
+- A build that was killed gives its place back at once. When it had not started yet, its place is kept for five minutes: the next build of the same kind in the same directories gets it, with the time already waited. Meanwhile it holds nobody back.
 - Maven started by another build, for example in a test, does not wait for it.
 - A build that needs more than the computer has starts when no other is running.
 - Goals that only show something, such as `validate`, `help:evaluate` or `dependency:tree`, do not wait, and `mvn-truce` does nothing for them.

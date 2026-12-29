@@ -32,8 +32,7 @@ final class Messages {
     }
 
     String waiting(Gate.Waiting waiting) {
-        boolean first = waiting.waited().compareTo(Duration.ofSeconds(1)) < 0;
-        String text = first
+        String text = waiting.first()
                 ? "Queued and not started yet: " + reason(waiting) + ". " + end(waiting.decision())
                 : "Still queued after " + format(waiting.waited()) + ": " + reason(waiting) + "."
                         + (waitsForDirectory(waiting.decision()) ? " " + end(waiting.decision()) : "");
@@ -42,6 +41,11 @@ final class Messages {
                 + " free_mb=" + Math.max(0, waiting.decision().free())
                 + " reserve_mb=" + waiting.decision().reserve()
                 + " waited_s=" + waiting.waited().toSeconds());
+    }
+
+    String returned(Duration waitedBefore) {
+        return PREFIX + "This build is back in the place in the queue that it had before it was stopped, with the "
+                + format(waitedBefore) + " it had waited." + facts("place=kept waited_s=" + waitedBefore.toSeconds());
     }
 
     String timedOut(Gate.Passage passage) {

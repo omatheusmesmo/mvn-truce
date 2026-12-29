@@ -34,7 +34,6 @@ final class RunCommand {
     private final List<String> command;
     private final Path directory;
     private final ChildProcess child = new ChildProcess();
-    private volatile Optional<Truce> truce = Optional.empty();
     private volatile Optional<AdmittedBuild> build = Optional.empty();
 
     private RunCommand(List<String> command, Path directory) {
@@ -56,7 +55,7 @@ final class RunCommand {
         Optional<MemoryLimit> limit = Optional.empty();
         try {
             Path root = root(directory);
-            truce = Truce.open(new Properties(), root, ERRORS).filter(open -> !open.inside());
+            Optional<Truce> truce = Truce.open(new Properties(), root, ERRORS).filter(open -> !open.inside());
             if (truce.isPresent()) {
                 build = Optional.of(truce.get().enter(work(command, directory, root)));
                 limit = truce.get().limit();
@@ -121,15 +120,14 @@ final class RunCommand {
 
     /**
      * Runs when this process ends for any reason. After a signal the exit code is the one of the command, which may have
-     * handled the signal in its own way, and only halting can still set it.
+     * handled the signal in its own way, and only halting can still set it. A command that still waits leaves its place
+     * in the queue behind, for the case that somebody starts it again.
      */
     private void stop() {
         OptionalInt exitCode = child.stop();
         try {
             if (build.isPresent()) {
                 build.get().leave();
-            } else if (truce.isPresent()) {
-                truce.get().leave();
             }
         } catch (IOException | RuntimeException e) {
             ERRORS.warn(Messages.PREFIX + "The queue file of this command could not be deleted: " + e);
