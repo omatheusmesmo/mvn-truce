@@ -333,6 +333,15 @@ class TruceIT {
     }
 
     @Test
+    void saysWhenTheLocaleChangesAnArgument() throws Exception {
+        assumeTrue(Charset.defaultCharset().equals(StandardCharsets.UTF_8), "the test has to pass the argument");
+        List<String> command = List.of("test", "a\u00e7a\u00ed", "=", "a\u00e7a\u00ed");
+
+        assertTrue(maven.run(directory, PERSON, command).awaitEnd().contains("This locale cannot express"));
+        assertEquals("", maven.run(directory, Map.of("LC_ALL", "C.UTF-8"), command).awaitEnd());
+    }
+
+    @Test
     void theJarExplainsItselfAndRefusesWhatItDoesNotKnow() throws Exception {
         MavenFixture.Build help = maven.jar(directory, PERSON, List.of("--help"));
         assertEquals(0, help.exitCode(), help.output());

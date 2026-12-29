@@ -218,6 +218,11 @@ final class MavenFixture implements AutoCloseable {
             return process.exitValue();
         }
 
+        String awaitEnd() throws IOException, InterruptedException {
+            exitCode();
+            return output();
+        }
+
         void awaitOutput(String expected) throws IOException, InterruptedException {
             long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(60);
             while (!output().contains(expected)) {

@@ -21,6 +21,9 @@ import java.util.Set;
  */
 final class RunCommand {
 
+    /** What Java puts in place of bytes that are not text in the current locale. */
+    private static final char UNREADABLE = '\uFFFD';
+
     private static final int REFUSED = 75;
     private static final int NOT_FOUND = 127;
     private static final int KILLED = 137;
@@ -46,6 +49,10 @@ final class RunCommand {
 
     private int run() throws InterruptedException {
         Runtime.getRuntime().addShutdownHook(new Thread(this::stop, "mvn-truce-stop"));
+        if (command.stream().anyMatch(argument -> argument.indexOf(UNREADABLE) >= 0)) {
+            ERRORS.warn(Messages.PREFIX + "This locale cannot express all characters of the arguments, so the command"
+                    + " gets others instead. LC_ALL=C.UTF-8 avoids that.");
+        }
         Optional<MemoryLimit> limit = Optional.empty();
         try {
             Path root = root(directory);
