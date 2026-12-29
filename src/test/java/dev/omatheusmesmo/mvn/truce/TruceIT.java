@@ -33,7 +33,8 @@ class TruceIT {
 
     private static final Map<String, String> PERSON = Map.of();
     private static final Map<String, String> AGENT = Map.of("CLAUDECODE", "1");
-    private static final long ESTIMATE = 2_000;
+    /** A third of what is free, so other programs can take or free half as much without changing the result. */
+    private static final long ESTIMATE = memory().available() / 3;
     private static final String ARGUMENTS_PRINTED = "<$HOME><a  b><it's \"quoted\"><><*><$$>";
 
     @TempDir
