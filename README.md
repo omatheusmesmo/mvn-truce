@@ -36,7 +36,7 @@ Waiting decides when a build starts, not how much it takes afterwards. So all bu
 
 The limit is shared, and not one for each build, because a JVM takes a quarter of the smallest limit above it as its default heap. Inside a limit of 3 GB made for one build, a test JVM got a heap of 768 MB instead of the 7.8 GB it gets outside, so healthy builds failed. Files in `/tmp` count against a limit too when `/tmp` is in memory.
 
-The price is that one runaway build can take a neighbour with it. `truce.limit=6G` gives a build a limit of its own on top of the shared one, without swap. Then it is stopped alone, but its JVMs also get smaller default heaps.
+The price is that one runaway build can take a neighbour with it.
 
 The size of the shared limit comes from `truce.reserve` in `~/.m2/mvn-truce/truce.properties`, or from the default. The other places cannot change it, because it applies to all builds that run.
 
@@ -155,7 +155,6 @@ Sizes are written as `4G`, `4GB` or `800M`, and times as `90s`, `10m`, `1h` or `
 | --- | --- | --- |
 | `truce.mode` | `auto` | `on`, `off`, or `auto`: on unless the `CI` variable is set to something other than `false` |
 | `truce.reserve` | a tenth of the memory, at least 1 GB | Memory to leave for everything else, or `0` |
-| `truce.limit` | `auto` | `auto` is the shared limit, `off` is no limit at all, and a size such as `6G` adds a limit for this build alone, from `256M` up |
 | `truce.group` | `mvntruce` | Name of the group with the shared limit, up to 30 lower case letters and digits. Only from the file of the user |
 | `truce.default-estimate` | `2G` | What to ask for when nothing is known about the project |
 | `truce.max-wait` | `10m` | How long to wait for memory. Builds that start without room do so one after the other, so with several of them it takes longer |

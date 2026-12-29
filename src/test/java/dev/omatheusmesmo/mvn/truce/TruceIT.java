@@ -470,18 +470,6 @@ class TruceIT {
                 "MVN_TRUCE_ON_TIMEOUT", onTimeout);
     }
 
-    @Test
-    void aBuildThatGrowsTooMuchIsStoppedAlone() throws Exception {
-        MavenFixture.Build build = maven.start(
-                hungryProject(),
-                agentWithSystemd(),
-                List.of("-Dtruce.limit=600M", "-Dtruce.default-estimate=300M", "-Dtruce.reserve=0M"));
-
-        assertEquals(1, build.exitCode(), build.output());
-        assertTrue(build.output().contains("reached its memory limit of 600 MB"), build.output());
-        assertTrue(build.output().contains("state=reached_limit limit_mb=600 scope=build"), build.output());
-    }
-
     /** Swap is off for the group of this test, or it would hold what the hungry build takes beyond the limit. */
     @Test
     void theBuildsTogetherCannotTakeMoreThanTheSharedLimit() throws Exception {

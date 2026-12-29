@@ -104,7 +104,7 @@ final class Truce {
                 Instant.now(),
                 Optional.empty(),
                 Optional.empty(),
-                inside ? 0 : config.estimateOf(history.estimate(work.kind()).orElse(config.defaultEstimate())),
+                inside ? 0 : history.estimate(work.kind()).orElse(config.defaultEstimate()),
                 work.name(),
                 agent,
                 work.workplace(),
@@ -137,16 +137,16 @@ final class Truce {
                 passage.ticket(), work.kind(), passage.waited(), store, history, recorder, messages, config.report(), output);
     }
 
-    /** Empty when it is off or when there can be none. */
+    /** Empty when there can be none. */
     Optional<MemoryLimit> limit() throws InterruptedException {
         long shared = config.sharedLimitOf(before.total());
-        if (config.limit() && shared < MemoryLimit.SMALLEST) {
+        if (shared < MemoryLimit.SMALLEST) {
             output.warn(Messages.PREFIX + "The reserve in " + TruceHome.userConfiguration() + " leaves less than "
                     + Megabytes.format(MemoryLimit.SMALLEST) + " for all builds, so there is no memory limit.");
             return Optional.empty();
         }
-        MemoryLimit limit = new MemoryLimit(memory, config.group(), shared, config.limitSize());
-        return config.limit() && limit.prepare() ? Optional.of(limit) : Optional.empty();
+        MemoryLimit limit = new MemoryLimit(memory, config.group(), shared);
+        return limit.prepare() ? Optional.of(limit) : Optional.empty();
     }
 
     /**

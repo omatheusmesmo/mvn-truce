@@ -45,12 +45,9 @@ final class TruceConfigLoader {
 
     private Settings resolve() {
         TruceConfig defaults = TruceConfig.defaults();
-        Optional<Setting.Limit> limit = find(Setting.LIMIT);
         TruceConfig config = new TruceConfig(
                 find(Setting.MODE).orElse(defaults.mode()),
                 find(Setting.RESERVE).map(OptionalLong::of).orElse(defaults.reserve()),
-                limit.map(Setting.Limit::active).orElse(defaults.limit()),
-                limit.map(Setting.Limit::size).orElse(defaults.limitSize()),
                 find(Setting.RESERVE, user).map(OptionalLong::of).orElse(defaults.sharedReserve()),
                 find(Setting.GROUP, user).orElse(defaults.group()),
                 find(Setting.DEFAULT_ESTIMATE).orElse(defaults.defaultEstimate()),

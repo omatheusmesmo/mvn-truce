@@ -1,7 +1,6 @@
 package dev.omatheusmesmo.mvn.truce;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.IOException;
@@ -53,25 +52,6 @@ class TruceConfigLoaderTest {
     }
 
     @Test
-    void theLimitCanBeAutomaticOffOrASize() {
-        TruceConfig automatic = load(Map.of("truce.limit", "auto"), Map.of());
-        TruceConfig fixed = load(Map.of("truce.limit", "3G"), Map.of());
-
-        assertTrue(automatic.limit());
-        assertEquals(OptionalLong.empty(), automatic.limitSize());
-        assertTrue(fixed.limit());
-        assertEquals(OptionalLong.of(3_072), fixed.limitSize());
-        assertFalse(load(Map.of("truce.limit", "off"), Map.of()).limit());
-    }
-
-    @Test
-    void aBuildDoesNotAskForMoreThanItsOwnLimit() {
-        assertEquals(3_072, load(Map.of("truce.limit", "3G"), Map.of()).estimateOf(5_000));
-        assertEquals(1_000, load(Map.of("truce.limit", "3G"), Map.of()).estimateOf(1_000));
-        assertEquals(5_000, load(Map.of(), Map.of()).estimateOf(5_000));
-    }
-
-    @Test
     void oneBuildCannotChangeWhatAllBuildsShare() throws IOException {
         Files.writeString(directory.resolve("user"), "truce.reserve=2G\ntruce.group=mine1\n");
         Files.writeString(directory.resolve("project"), "truce.reserve=20G\ntruce.group=project\n");
@@ -94,9 +74,9 @@ class TruceConfigLoaderTest {
     }
 
     @Test
-    void zeroIsAReserveButNotALimit() {
+    void zeroIsAReserveButNotAnEstimate() {
         assertEquals(OptionalLong.of(0), load(Map.of("truce.reserve", "0"), Map.of()).reserve());
-        assertEquals(TruceConfig.defaults(), load(Map.of("truce.limit", "0M"), Map.of()));
+        assertEquals(TruceConfig.defaults(), load(Map.of("truce.default-estimate", "0M"), Map.of()));
     }
 
     @ParameterizedTest
@@ -116,18 +96,17 @@ class TruceConfigLoaderTest {
         Files.writeString(directory.resolve("project"), "truce.max-wait=5m\n");
 
         List<String> warnings = settings(
-                        Map.of("truce.limit", "1M"), Map.of("MVN_TRUCE_MAX_WAIT", "soon"))
+                        Map.of("truce.report", "loud"), Map.of("MVN_TRUCE_MAX_WAIT", "soon"))
                 .warnings();
 
         assertEquals(2, warnings.size(), warnings.toString());
         assertEquals(
-                "truce.limit=1M on the command line is not valid. It takes auto, off, or a size from 256M up, such as 6G."
-                        + " The default is used: auto.",
-                warnings.get(0));
+                "truce.report=loud on the command line is not valid. It takes auto, on or off. The default is used: auto.",
+                warnings.get(1));
         assertEquals(
                 "truce.max-wait=soon in the environment is not valid. It takes a time such as 90s, 10m, 1h or PT10M."
                         + " The value in " + directory.resolve("project") + " is used: 5m.",
-                warnings.get(1));
+                warnings.get(0));
     }
 
     @Test
@@ -136,10 +115,10 @@ class TruceConfigLoaderTest {
         Files.writeString(directory.resolve("user"), "truce.reserv=4G\nother=1\n");
 
         List<String> warnings =
-                settings(Map.of("truce.waitmax", "4", "style.color", "never"), Map.of()).warnings();
+                settings(Map.of("truce.limit", "off", "style.color", "never"), Map.of()).warnings();
 
         assertEquals(3, warnings.size(), warnings.toString());
-        assertTrue(warnings.get(0).startsWith("truce.waitmax on the command line is not a setting"));
+        assertTrue(warnings.get(0).startsWith("truce.limit on the command line is not a setting"));
         assertTrue(warnings.get(1).startsWith("truce.reserv in " + directory.resolve("user") + " is not a setting"));
         assertTrue(warnings.get(2).startsWith("truce.group in " + directory.resolve("project") + " has no effect"));
     }

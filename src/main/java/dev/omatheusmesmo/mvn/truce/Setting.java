@@ -28,12 +28,6 @@ record Setting<T>(String name, String accepted, String byDefault, Function<Strin
     static final Setting<Long> RESERVE =
             new Setting<>("truce.reserve", SIZES + ", or 0", "a tenth of the memory, at least 1 GB", Setting::size);
 
-    static final Setting<Limit> LIMIT = new Setting<>(
-            "truce.limit",
-            "auto, off, or a size from " + MemoryLimit.SMALLEST + "M up, such as 6G",
-            "auto",
-            Setting::limit);
-
     static final Setting<String> GROUP = new Setting<>(
             "truce.group",
             "1 to 30 lower case letters and digits",
@@ -52,7 +46,7 @@ record Setting<T>(String name, String accepted, String byDefault, Function<Strin
     static final Setting<ReportMode> REPORT = constant("truce.report", ReportMode.class, "auto, on or off", "auto");
 
     private static final List<Setting<?>> ALL =
-            List.of(MODE, RESERVE, LIMIT, GROUP, DEFAULT_ESTIMATE, MAX_WAIT, ON_TIMEOUT, REPORT);
+            List.of(MODE, RESERVE, GROUP, DEFAULT_ESTIMATE, MAX_WAIT, ON_TIMEOUT, REPORT);
 
     static boolean exists(String name) {
         return ALL.stream().anyMatch(setting -> setting.name().equals(name));
@@ -60,22 +54,6 @@ record Setting<T>(String name, String accepted, String byDefault, Function<Strin
 
     String variable() {
         return "MVN_" + name.toUpperCase(Locale.ROOT).replace('.', '_').replace('-', '_');
-    }
-
-    /** @param size megabytes for a limit that only this build has */
-    record Limit(boolean active, OptionalLong size) {
-    }
-
-    private static Optional<Limit> limit(String value) {
-        if (value.equalsIgnoreCase("off")) {
-            return Optional.of(new Limit(false, OptionalLong.empty()));
-        }
-        if (value.equalsIgnoreCase("auto")) {
-            return Optional.of(new Limit(true, OptionalLong.empty()));
-        }
-        return size(value)
-                .filter(size -> size >= MemoryLimit.SMALLEST)
-                .map(size -> new Limit(true, OptionalLong.of(size)));
     }
 
     private static Optional<Long> size(String value) {

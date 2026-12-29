@@ -6,8 +6,6 @@ import java.util.OptionalLong;
 
 /**
  * @param reserve         memory to leave for everything else, in megabytes; a tenth of the total when empty
- * @param limit           whether a build joins the group with the shared memory limit
- * @param limitSize       megabytes for one more limit, which only this build has
  * @param sharedReserve   the reserve behind the shared limit, which no single build can change
  * @param group           name of the group that has the shared limit
  * @param defaultEstimate megabytes to ask for when nothing is known about the build
@@ -15,8 +13,6 @@ import java.util.OptionalLong;
 record TruceConfig(
         TruceMode mode,
         OptionalLong reserve,
-        boolean limit,
-        OptionalLong limitSize,
         OptionalLong sharedReserve,
         String group,
         long defaultEstimate,
@@ -29,8 +25,6 @@ record TruceConfig(
     static TruceConfig defaults() {
         return new TruceConfig(
                 TruceMode.AUTO,
-                OptionalLong.empty(),
-                true,
                 OptionalLong.empty(),
                 OptionalLong.empty(),
                 "mvntruce",
@@ -50,11 +44,6 @@ record TruceConfig(
 
     private static boolean isFalse(String variable) {
         return variable.isBlank() || variable.trim().equalsIgnoreCase("false");
-    }
-
-    /** A build with a limit of its own must not wait for memory that it can never use. */
-    long estimateOf(long expected) {
-        return Math.min(expected, limitSize.orElse(expected));
     }
 
     long reserveOf(long total) {

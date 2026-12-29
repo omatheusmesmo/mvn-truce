@@ -4,7 +4,6 @@ import java.io.IOException;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
-import java.util.OptionalLong;
 import java.util.concurrent.TimeUnit;
 import java.util.stream.Collectors;
 
@@ -19,8 +18,8 @@ import java.util.stream.Collectors;
 final class MemoryLimit {
 
     /**
-     * Megabytes. A build that compiles one class survives with 128 and not with 80, and below that Maven itself is ended
-     * before it can say why.
+     * Megabytes. One build that compiles one class survives with 128 and not with 80, and below that Maven itself is
+     * ended before it can say why.
      */
     static final long SMALLEST = 256;
 
@@ -45,17 +44,12 @@ final class MemoryLimit {
     private final LinuxMemory memory;
     private final String slice;
     private final long shared;
-    private final OptionalLong own;
 
-    /**
-     * @param shared megabytes for all builds together
-     * @param own    megabytes for this build alone, on top of the shared limit
-     */
-    MemoryLimit(LinuxMemory memory, String group, long shared, OptionalLong own) {
+    /** @param shared megabytes for all builds together */
+    MemoryLimit(LinuxMemory memory, String group, long shared) {
         this.memory = memory;
         this.slice = slice(group);
         this.shared = shared;
-        this.own = own;
     }
 
     /**
@@ -100,22 +94,18 @@ final class MemoryLimit {
     Optional<KillWatch> watch(long pid) {
         return memory.controlGroup(pid)
                 .filter(group -> group.endsWith(scope(Long.toString(pid))))
-                .map(group -> new KillWatch(memory, group, shared, own));
+                .map(group -> new KillWatch(memory, group, shared));
     }
 
     private List<String> startScope(String pid) {
-        List<String> properties = new ArrayList<>(List.of(
+        return call(
+                "StartTransientUnit", "ssa(sv)a(sa(sv))", scope(pid), "fail",
+                "4",
                 "PIDs", "au", "1", pid,
                 "Slice", "s", slice,
                 "OOMPolicy", "s", "continue",
-                "CollectMode", "s", "inactive-or-failed"));
-        own.ifPresent(limit -> properties.addAll(List.of(
-                "MemoryMax", "t", bytes(limit),
-                "MemorySwapMax", "t", "0")));
-        List<String> arguments = new ArrayList<>(List.of(scope(pid), "fail", own.isPresent() ? "6" : "4"));
-        arguments.addAll(properties);
-        arguments.add("0");
-        return call("StartTransientUnit", "ssa(sv)a(sa(sv))", arguments.toArray(String[]::new));
+                "CollectMode", "s", "inactive-or-failed",
+                "0");
     }
 
     static String slice(String group) {

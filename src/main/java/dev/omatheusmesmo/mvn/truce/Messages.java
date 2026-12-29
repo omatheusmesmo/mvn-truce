@@ -69,9 +69,6 @@ final class Messages {
         String killed = PREFIX + "The kernel ended " + (kills.count() == 1 ? "a process" : kills.count() + " processes")
                 + " of this build, ";
         return switch (kills.reason()) {
-            case OWN_LIMIT -> killed + "which reached its memory limit of " + Megabytes.format(kills.limit())
-                    + ", set with truce.limit. This is not a test failure."
-                    + facts("state=reached_limit limit_mb=" + kills.limit() + " scope=build");
             case SHARED_LIMIT -> killed + "because the builds together reached their memory limit of "
                     + Megabytes.format(kills.limit()) + ". This is not a test failure, and another build may have used most of it."
                     + facts("state=reached_limit limit_mb=" + kills.limit() + " scope=shared");
