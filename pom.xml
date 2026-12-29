@@ -10,7 +10,7 @@
   <packaging>jar</packaging>
 
   <name>mvn-truce</name>
-  <description>Maven builds that wait for free memory instead of fighting over it, as a local-only core extension.</description>
+  <description>A truce between your builds, whoever started them: a Maven extension that lets the builds of one machine run together while memory allows and queues the rest.</description>
   <url>https://github.com/omatheusmesmo/mvn-truce</url>
   <inceptionYear>2026</inceptionYear>
 

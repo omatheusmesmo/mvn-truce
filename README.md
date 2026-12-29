@@ -1,14 +1,16 @@
 # mvn-truce
 
-Maven builds that wait for free memory instead of fighting over it.
+**A truce between your builds, whoever started them.**
 
-Several builds at the same time, from terminals, worktrees or coding agents, can take more memory than the computer has. `mvn-truce` is a Maven core extension that lets them run together while they fit, queues the ones that do not, and puts all of them under one memory limit, so builds that grow too much cannot take the terminal down with them. Other commands, such as `npm` or Playwright, can use the same queue. It needs no server and sends nothing anywhere.
+A Maven extension for one machine running many builds at once, started by you or by coding agents: they run together while memory allows, and the rest wait their turn and start on their own.
+
+Two builds never write to the same directory at once. Other commands, such as `npm` or Playwright, can use the same queue. All builds share one memory limit, so the ones that grow too much cannot take the terminal down with them. It needs no server, sends nothing anywhere, and works only on Linux for now.
 
 > Early version. Nothing is released yet.
 
 ## Install
 
-It needs Java 17 or later and Linux. On other systems it does nothing. The memory limit also needs systemd 253 or later and version 2 control groups.
+It needs Java 17 or later. On other systems than Linux it does nothing. The memory limit also needs systemd 253 or later and version 2 control groups.
 
 Build it and put it in the local repository, which takes a few seconds without the tests:
 
