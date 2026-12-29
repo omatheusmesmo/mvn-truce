@@ -28,9 +28,9 @@ import org.junit.jupiter.params.provider.ValueSource;
 
 class PeakHistoryTest {
 
-    private static final BuildKind TESTS = kind("goals=[verify] tests=all", true);
-    private static final BuildKind COMPILE = kind("goals=[compile] tests=all", false);
-    private static final BuildKind ONE_TEST = kind("goals=[verify] tests=some", true);
+    private static final BuildKind TESTS = kind("goals=[verify] tests=all/all", true);
+    private static final BuildKind COMPILE = kind("goals=[compile] tests=all/all", false);
+    private static final BuildKind ONE_TEST = kind("goals=[verify] tests=one/all", true);
     private static final long HIGHEST_RAISE = 14_000;
 
     @TempDir
@@ -57,6 +57,19 @@ class PeakHistoryTest {
         assertEquals(OptionalLong.of(3_000), history.estimate(ONE_TEST));
         succeed(ONE_TEST, 900);
         assertEquals(OptionalLong.of(900), history.estimate(ONE_TEST));
+    }
+
+    @Test
+    void aNewKindLooksFirstAtBuildsThatAlsoRunSelectedOrAllTests() throws IOException {
+        BuildKind pattern = kind("goals=[test] tests=pattern/all", true);
+        BuildKind allTests = kind("goals=[test] tests=all/all", true);
+
+        succeed(ONE_TEST, 900);
+        assertEquals(OptionalLong.of(900), history.estimate(allTests), "better than nothing");
+
+        succeed(TESTS, 7_800);
+        assertEquals(OptionalLong.of(900), history.estimate(pattern));
+        assertEquals(OptionalLong.of(7_800), history.estimate(allTests));
     }
 
     @Test

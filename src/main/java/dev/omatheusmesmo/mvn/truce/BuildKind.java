@@ -8,6 +8,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.TreeSet;
 import java.util.UUID;
+import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 
 import org.apache.maven.execution.MavenExecutionRequest;
@@ -26,10 +27,24 @@ record BuildKind(String project, int modules, String description, boolean runsTe
 
     private static final int LISTED_MODULES = 10;
     private static final Set<String> MAVEN_BUILDERS = Set.of("singlethreaded", "multithreaded");
+    private static final Pattern SELECTED_TESTS = Pattern.compile(" tests=(part of )?(one|list|pattern)/");
 
     /** The same for two builds of one kind, and safe as the name of a file. */
     String key() {
         return UUID.nameUUIDFromBytes((project + "\n" + description).getBytes(StandardCharsets.UTF_8)).toString();
+    }
+
+    boolean runsSelectedTests() {
+        return runsSelectedTests(description);
+    }
+
+    /**
+     * Whether {@code -Dtest} chose the unit tests of a build. Then it needs far less than one that runs all of them.
+     *
+     * @param description the one of a kind, also when it was stored by an older version
+     */
+    static boolean runsSelectedTests(String description) {
+        return SELECTED_TESTS.matcher(description).find();
     }
 
     static BuildKind of(MavenSession session, List<String> goals) {

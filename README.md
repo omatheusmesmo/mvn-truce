@@ -47,7 +47,7 @@ java -jar mvn-truce-0.1.0-SNAPSHOT.jar
 ## How it works
 
 1. After Maven has read the projects, and before any goal runs, the build writes a small file, its ticket, in `~/.m2/mvn-truce`. All builds of the user meet there, in any project or worktree.
-2. The build asks for the memory that recent builds of the same kind used. A new kind of build asks for the largest amount seen in the project among builds that also run, or skip, tests, or for 2 GB. Development modes do not count for other builds.
+2. The build asks for the memory that recent builds of the same kind used. A new kind of build asks for the largest amount seen in the project among builds like it: the ones that run all tests, the ones that run the tests of a `-Dtest`, or the ones that skip them. When the project has only one of the first two, it also stands in for the other. Without any, a build asks for 2 GB. Development modes do not count for other builds.
 3. It starts when that amount is free. Free is what the system reports as available, less a reserve for everything else, less what the running builds are still expected to take.
 4. When it starts, it moves itself into the control group that all builds share, through the systemd of the user. That group has the memory limit.
 5. While it runs, its memory and the memory of every process it started are sampled once per second. The peak is remembered for the next time.
@@ -67,7 +67,7 @@ Other programs count too, because the decision uses the memory of the whole comp
 Two builds are of the same kind when Maven makes the same of them, not when their command lines look the same: the goals, the modules that are built, the active profiles, the threads, a builder of an extension (`-b`), the heap of Maven, and which tests run. It does not matter whether a profile or `skipTests` comes from the command line, the project or the settings.
 
 - Properties that change the memory count with their value, such as `forkCount`, `parallel`, `quarkus.native.*` or an `-Xmx` in `argLine`. For `-Dtest` only the form counts: one class, a list or a pattern.
-- Any other property counts only by its name, and by its value when that is `true` or `false`. So `-Drevision=1.7` and `-Drevision=1.8` are the same kind, and `-Dfull-build` is a kind of its own, which asks for the largest amount of the project the first time.
+- Any other property counts only by its name, and by its value when that is `true` or `false`. So `-Drevision=1.7` and `-Drevision=1.8` are the same kind, and `-Dfull-build` is a kind of its own, which asks for the largest amount of similar builds the first time.
 - Values can be secrets. Only those of the first group are stored, and all other names only as one hash.
 
 An estimate that is wrong corrects itself:

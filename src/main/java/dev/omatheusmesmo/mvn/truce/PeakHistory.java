@@ -32,6 +32,7 @@ final class PeakHistory {
 
     private static final String PROJECT = "project";
     private static final String MODULES = "modules";
+    private static final String BUILD = "build";
     private static final String RUNS_TESTS = "runs-tests";
     private static final String LONG_RUNNING = "long-running";
     private static final String PEAKS = "peaks-mb";
@@ -48,24 +49,27 @@ final class PeakHistory {
     }
 
     /**
-     * Uses the same kind of build when it is known, or else the largest build of the project that also runs, or skips,
-     * tests. Development modes count only for themselves.
+     * Uses the same kind of build when it is known, or else the largest build of the project that also runs all tests,
+     * selected ones or none. Selected and all tests stand in for each other when only one of them is known. Development
+     * modes count only for themselves.
      */
     OptionalLong estimate(BuildKind kind) throws IOException {
         OptionalLong exact = estimate(known(file(kind), kind));
         if (exact.isPresent()) {
             return exact;
         }
+        List<Long> similar = new ArrayList<>();
         List<Long> others = new ArrayList<>();
         for (Path file : PropertyFiles.list(directory)) {
             Properties properties = known(file, kind);
             if (kind.project().equals(properties.getProperty(PROJECT))
                     && Boolean.toString(kind.runsTests()).equals(properties.getProperty(RUNS_TESTS))
                     && "false".equals(properties.getProperty(LONG_RUNNING))) {
-                estimate(properties).ifPresent(others::add);
+                boolean selected = BuildKind.runsSelectedTests(properties.getProperty(BUILD, ""));
+                estimate(properties).ifPresent(selected == kind.runsSelectedTests() ? similar::add : others::add);
             }
         }
-        return others.stream().mapToLong(Long::longValue).max();
+        return (similar.isEmpty() ? others : similar).stream().mapToLong(Long::longValue).max();
     }
 
     /**
@@ -176,7 +180,7 @@ final class PeakHistory {
     private static Properties describe(Properties properties, BuildKind kind) {
         properties.setProperty(PROJECT, kind.project());
         properties.setProperty(MODULES, Integer.toString(kind.modules()));
-        properties.setProperty("build", kind.description());
+        properties.setProperty(BUILD, kind.description());
         properties.setProperty(RUNS_TESTS, Boolean.toString(kind.runsTests()));
         properties.setProperty(LONG_RUNNING, Boolean.toString(kind.longRunning()));
         return properties;

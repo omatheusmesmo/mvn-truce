@@ -105,6 +105,19 @@ class BuildKindTest {
     }
 
     @Test
+    void knowsWhetherTheUnitTestsWereSelected() {
+        assertTrue(kind("test=CartTest").runsSelectedTests());
+        assertTrue(kind("test=CartTest,OrderTest").runsSelectedTests());
+        assertTrue(kind("test=Cart*").runsSelectedTests());
+        assertFalse(kind().runsSelectedTests());
+        assertFalse(kind("test=**").runsSelectedTests());
+        assertFalse(kind("it.test=CartIT").runsSelectedTests(), "all unit tests still run");
+
+        all.get(0).getProperties().setProperty("skipTests", "true");
+        assertTrue(kind("test=CartTest").runsSelectedTests(), "also when a module skips its tests");
+    }
+
+    @Test
     void testsThatTheProjectSkipsDoNotCountAsTests() {
         BuildKind withTests = kind();
         all.forEach(project -> project.getProperties().setProperty("skipTests", "true"));
