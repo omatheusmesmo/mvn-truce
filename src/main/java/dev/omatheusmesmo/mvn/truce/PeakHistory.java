@@ -26,6 +26,7 @@ final class PeakHistory {
     private static final int KEPT = 5;
     private static final double LEFT_AFTER_EACH_BUILD = 0.75;
     private static final double RAISE = 1.5;
+    private static final double MARGIN_OF_A_NEW_KIND = 1.25;
 
     /** How long a kind of build is remembered that nobody runs any more. */
     static final Duration REMEMBERED = Duration.ofDays(60);
@@ -42,16 +43,16 @@ final class PeakHistory {
     private final Path directory;
     private final long highestRaise;
 
-    /** @param highestRaise up to how many megabytes a build that ran out of memory asks for more than it used */
+    /** @param highestRaise up to how many megabytes a build asks for more than what was seen */
     PeakHistory(Path home, long highestRaise) {
         this.directory = home.resolve("peaks");
         this.highestRaise = highestRaise;
     }
 
     /**
-     * Uses the same kind of build when it is known, or else the largest build of the project that also runs all tests,
-     * selected ones or none. Selected and all tests stand in for each other when only one of them is known. Development
-     * modes count only for themselves. A new kind never asks for more than its own {@code -Xmx} lets it use.
+     * Uses the same kind of build when it is known, or else the builds of the project that also run all tests, selected
+     * ones or none. Selected and all tests stand in for each other when only one of them is known. Development modes
+     * count only for themselves. A new kind never asks for more than its own {@code -Xmx} lets it use.
      */
     OptionalLong estimate(BuildKind kind) throws IOException {
         OptionalLong exact = estimate(known(file(kind), kind));
@@ -69,9 +70,19 @@ final class PeakHistory {
                 estimate(properties).ifPresent(selected == kind.runsSelectedTests() ? similar::add : others::add);
             }
         }
-        long highest = kind.highest().orElse(Long.MAX_VALUE);
-        return (similar.isEmpty() ? others : similar)
-                .stream().mapToLong(peak -> Math.min(peak, highest)).max();
+        List<Long> peaks = similar.isEmpty() ? others : similar;
+        return peaks.isEmpty()
+                ? OptionalLong.empty()
+                : OptionalLong.of(Math.min(expectedOfANewKind(peaks), kind.highest().orElse(Long.MAX_VALUE)));
+    }
+
+    /**
+     * A margin over what three of four similar builds stay within. The largest one would make every new choice of
+     * modules or tests wait for the memory of the whole project.
+     */
+    private long expectedOfANewKind(List<Long> peaks) {
+        long usual = peaks.stream().sorted().toList().get(peaks.size() * 3 / 4);
+        return Math.max(usual, Math.min(highestRaise, Math.round(MARGIN_OF_A_NEW_KIND * usual)));
     }
 
     /**

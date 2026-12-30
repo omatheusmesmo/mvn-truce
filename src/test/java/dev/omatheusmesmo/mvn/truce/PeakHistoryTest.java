@@ -51,10 +51,10 @@ class PeakHistoryTest {
     }
 
     @Test
-    void prefersTheSameKindOfBuildOverTheLargestOfTheProject() throws IOException {
+    void prefersTheSameKindOfBuildOverOthersOfTheProject() throws IOException {
         succeed(TESTS, 3_000);
 
-        assertEquals(OptionalLong.of(3_000), history.estimate(ONE_TEST));
+        assertEquals(OptionalLong.of(3_750), history.estimate(ONE_TEST));
         succeed(ONE_TEST, 900);
         assertEquals(OptionalLong.of(900), history.estimate(ONE_TEST));
     }
@@ -65,11 +65,39 @@ class PeakHistoryTest {
         BuildKind allTests = kind("goals=[test] tests=all/all", true);
 
         succeed(ONE_TEST, 900);
-        assertEquals(OptionalLong.of(900), history.estimate(allTests), "better than nothing");
+        assertEquals(OptionalLong.of(1_125), history.estimate(allTests), "better than nothing");
 
         succeed(TESTS, 7_800);
-        assertEquals(OptionalLong.of(900), history.estimate(pattern));
-        assertEquals(OptionalLong.of(7_800), history.estimate(allTests));
+        assertEquals(OptionalLong.of(1_125), history.estimate(pattern));
+        assertEquals(OptionalLong.of(9_750), history.estimate(allTests));
+    }
+
+    @Test
+    void oneLargeBuildDoesNotDecideWhatANewKindAsksFor() throws IOException {
+        long[] peaks = {1_400, 7_600, 1_800, 1_200, 2_000, 1_600, 2_400, 1_900};
+        for (int build = 0; build < peaks.length; build++) {
+            succeed(kind("goals=[test] modules=[module-" + build + "] tests=one/all", true), peaks[build]);
+        }
+
+        assertEquals(OptionalLong.of(3_000), history.estimate(ONE_TEST));
+    }
+
+    @Test
+    void theLargestOfAFewBuildsCounts() throws IOException {
+        succeed(kind("goals=[test] modules=[a] tests=one/all", true), 1_000);
+        succeed(kind("goals=[test] modules=[b] tests=one/all", true), 4_000);
+        succeed(kind("goals=[test] modules=[c] tests=one/all", true), 1_200);
+
+        assertEquals(OptionalLong.of(5_000), history.estimate(ONE_TEST));
+    }
+
+    @Test
+    void theMarginOfANewKindEndsWhereTwoSuchBuildsNoLongerFit() throws IOException {
+        succeed(TESTS, 13_000);
+        assertEquals(OptionalLong.of(HIGHEST_RAISE), history.estimate(ONE_TEST));
+
+        succeed(TESTS, 20_000);
+        assertEquals(OptionalLong.of(20_000), history.estimate(ONE_TEST), "never less than what was seen");
     }
 
     @Test
@@ -80,10 +108,10 @@ class PeakHistoryTest {
                 OptionalLong.of(1_500 + 512),
                 history.estimate(kind("goals=[checkstyle:check] tests=all/all maven=[-Xmx1500m] properties={}", false)));
         assertEquals(
-                OptionalLong.of(6_000),
+                OptionalLong.of(7_500),
                 history.estimate(kind("goals=[checkstyle:check] tests=all/all maven=[-Xmx8g] properties={}", false)));
         assertEquals(
-                OptionalLong.of(6_000),
+                OptionalLong.of(7_500),
                 history.estimate(kind("goals=[package] tests=none maven=[-Xmx1500m] properties={}", false)));
     }
 
