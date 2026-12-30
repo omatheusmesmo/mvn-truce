@@ -10,11 +10,6 @@ import java.time.Duration;
  */
 record Admission(Duration waited, String waitedFor, boolean withoutRoom) {
 
-    /** For a build that only its ticket tells about. */
-    static Admission unknown(Duration waited) {
-        return new Admission(waited, "", false);
-    }
-
     boolean hadToWait() {
         return waited.compareTo(Duration.ofSeconds(1)) >= 0;
     }

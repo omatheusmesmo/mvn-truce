@@ -132,10 +132,10 @@ final class Truce {
             }
 
             @Override
-            public void found(Ticket killed) {
-                log.add(BuildLog.Entry.stopped(killed), Instant.now());
+            public void found(Ticket ended) {
+                log.add(BuildLog.Entry.found(ended), Instant.now());
                 try {
-                    history.learnFrom(killed, memory.killed());
+                    history.learnFrom(ended, memory.killed());
                 } catch (IOException e) {
                     return;
                 }

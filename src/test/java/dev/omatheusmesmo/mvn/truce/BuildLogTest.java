@@ -12,6 +12,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import java.util.stream.IntStream;
 
 import org.junit.jupiter.api.Test;
@@ -98,6 +99,34 @@ class BuildLogTest {
         log.add(entry(NOW, Optional.empty()), NOW);
 
         assertEquals(List.of(), log.since(NOW));
+    }
+
+    @Test
+    void aTicketTellsWhetherItsBuildHadStarted() {
+        Ticket waiting = new Ticket(
+                        1,
+                        0,
+                        "kind",
+                        NOW,
+                        Duration.ZERO,
+                        Optional.empty(),
+                        Optional.empty(),
+                        2_048,
+                        "shop",
+                        "codex",
+                        new Workplace("/work/shop", ""),
+                        Set.of(),
+                        false,
+                        false,
+                        Ticket.Seen.NOTHING)
+                .waiting("memory", Duration.ofMinutes(9));
+
+        BuildLog.Entry left = BuildLog.Entry.found(waiting);
+
+        assertEquals(BuildLog.End.LEFT_THE_QUEUE, left.end());
+        assertEquals("memory", left.waitedFor());
+        assertEquals(Duration.ofMinutes(9), left.waited());
+        assertEquals(BuildLog.End.STOPPED, BuildLog.Entry.found(waiting.started(NOW)).end());
     }
 
     private static BuildLog.Entry entry(Instant started, Optional<Duration> took) {

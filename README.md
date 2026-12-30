@@ -97,7 +97,7 @@ java -jar mvn-truce.jar stats --days 30 --project shop --json
 
 ```
 last 7 days: 42 builds, and 2 development modes
-ended: 5 failed, 1 stopped, 36 succeeded
+ended: 4 failed, 1 left the queue, 1 stopped, 36 succeeded
 started: 9 by hand, 25 by claude-code, 8 by codex
 waited: 3 (1 directory, 2 memory), at most 48 s
 started without room: 0
@@ -109,7 +109,8 @@ shop                                 30       4       3          48 s         38
 docs                                 12       2       0             -         21 s    680 MB
 ```
 
-- `failed` in the table counts every build that did not succeed. A build that was stopped or killed after it started is noticed by the next build. One that was stopped while it waited is not in the numbers.
+- `failed` in the table counts every build that did not succeed. A build that was stopped or killed after it started is noticed by the next build.
+- `left the queue` counts the builds that somebody or something stopped while they waited, and that were not started again within five minutes. The next build notices them, and they count as `failed` in the table.
 - `waited` names what a build waited for first.
 - Builds that the queue leaves alone, such as `dependency:tree` or a Maven started by another build, are not counted. Development modes count only in the first line.
 - Each build adds one line to a file of the day in `~/.m2/mvn-truce/history`, with its project, the agent, times, memory and result, and no directories or arguments. Files are deleted after 60 days, and nothing leaves the computer.

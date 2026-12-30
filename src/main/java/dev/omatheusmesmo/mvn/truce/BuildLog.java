@@ -108,7 +108,9 @@ final class BuildLog {
         /** Somebody or something ended the build itself. */
         STOPPED,
         /** It gave up in the queue. */
-        NOT_STARTED;
+        NOT_STARTED,
+        /** Somebody or something ended it while it waited, and it did not come back to its place. */
+        LEFT_THE_QUEUE;
 
         String word() {
             return name().toLowerCase(Locale.ROOT);
@@ -136,8 +138,10 @@ final class BuildLog {
             End end) {
 
         /** A build whose end nobody saw. It was found later through its ticket. */
-        static Entry stopped(Ticket ticket) {
-            return of(ticket, Admission.unknown(ticket.waited()), ticket.seen().peak(), Optional.empty(), End.STOPPED);
+        static Entry found(Ticket ticket) {
+            Admission admission = new Admission(ticket.waited(), ticket.waitingFor().orElse(""), false);
+            End end = ticket.running() ? End.STOPPED : End.LEFT_THE_QUEUE;
+            return of(ticket, admission, ticket.seen().peak(), Optional.empty(), end);
         }
 
         static Entry of(Ticket ticket, Admission admission, long peak, Optional<Instant> ended, End end) {

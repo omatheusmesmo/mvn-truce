@@ -117,10 +117,10 @@ final class TicketStore {
      * go when they are old, and a damaged one goes with the process in its name. Needs the lock, or it could delete the
      * new file of a process that got the id of an old one.
      *
-     * @return the builds that ran until they were killed
+     * @return the builds that ran until they were killed, and the ones that left the queue and did not come back
      */
     List<Ticket> clean(Instant now) throws IOException {
-        List<Ticket> killed = new ArrayList<>();
+        List<Ticket> ended = new ArrayList<>();
         for (Path file : PropertyFiles.list(directory)) {
             Optional<Ticket> ticket = read(file);
             boolean useless = ticket.isPresent()
@@ -128,11 +128,11 @@ final class TicketStore {
                     : isOfEndedProcess(file) || !writtenWithin(ABANDONED, file, now);
             if (useless) {
                 delete(file);
-                ticket.filter(Ticket::running).filter(build -> !build.inside()).ifPresent(killed::add);
+                ticket.filter(build -> !build.inside()).ifPresent(ended::add);
             }
         }
         PropertyFiles.deleteUnfinished(directory, now);
-        return killed;
+        return ended;
     }
 
     /** The oldest place that the same build left when it was stopped before its turn came. */

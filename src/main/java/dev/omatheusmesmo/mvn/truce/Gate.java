@@ -74,7 +74,7 @@ final class Gate {
         private boolean returned;
         private Duration earlier = Duration.ZERO;
         private Optional<TicketStore.LockedException> locked = Optional.empty();
-        private List<Ticket> killed = List.of();
+        private List<Ticket> ended = List.of();
 
         Visit(Ticket ticket) {
             this.ticket = ticket;
@@ -87,8 +87,8 @@ final class Gate {
                 boolean returnedBefore = returned;
                 Attempt attempt = attempt();
                 Duration waited = waited();
-                killed.forEach(observer::found);
-                killed = List.of();
+                ended.forEach(observer::found);
+                ended = List.of();
                 if (returned && !returnedBefore) {
                     observer.returned(earlier);
                 }
@@ -125,7 +125,7 @@ final class Gate {
         private Attempt decide(Map<Long, Long> used) throws IOException {
             Instant now = Instant.now();
             if (locked.isEmpty()) {
-                killed = store.clean(now);
+                ended = store.clean(now);
                 if (!decidedBefore) {
                     takePlaceBack(now);
                 }
@@ -290,8 +290,8 @@ final class Gate {
         default void returned(Duration waitedBefore) {
         }
 
-        /** This build deleted the ticket of one that was killed while it ran. */
-        default void found(Ticket killed) {
+        /** This build deleted the ticket of one that was killed while it ran, or that left the queue. */
+        default void found(Ticket ended) {
         }
     }
 

@@ -189,13 +189,14 @@ class TicketStoreTest {
 
         process.destroyForcibly().waitFor();
 
-        store.clean(Instant.now());
+        assertEquals(List.of(), store.clean(Instant.now()), "it can still come back");
         assertEquals(List.of(), store.alive());
         assertEquals(Optional.of(ticket), store.placeOf(again, Instant.now()));
         assertEquals(Optional.empty(), store.placeOf(inside(again), Instant.now()));
         Instant later = Instant.now().plus(TicketStore.PLACE_KEPT);
         assertEquals(Optional.empty(), store.placeOf(again, later));
-        store.clean(later);
+        assertEquals(List.of(ticket), store.clean(later));
+        assertEquals(List.of(), store.clean(later));
         assertEquals(List.of(), PropertyFiles.list(home.resolve("builds")));
     }
 
