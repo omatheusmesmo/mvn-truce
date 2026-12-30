@@ -33,7 +33,8 @@ class StatsCommandTest {
                 last 7 days: 4 builds, and 1 development mode
                 ended: 1 failed, 1 stopped, 2 succeeded
                 started: 1 by codex, 3 by hand
-                waited: 1 (1 memory), at most 48 s
+                waited: 1 (1 memory), at most 48 s, 48 s in total
+                waited although there was room for what they used: 0
                 started without room: 1
                 used more than they asked for: 1
                 together: at most 2 at once, more than one during 1 min of 4 min
@@ -60,22 +61,57 @@ class StatsCommandTest {
         assertEquals(
                 "{\"days\":7,\"development_modes\":1,\"builds\":4,\"ended\":{\"failed\":1,\"stopped\":1,\"succeeded\":2},"
                         + "\"started_by\":{\"codex\":1,\"person\":3},\"waited\":1,\"waited_for\":{\"memory\":1},"
-                        + "\"longest_wait_s\":48,\"started_without_room\":1,\"above_estimate\":1,\"median_s\":120,"
+                        + "\"longest_wait_s\":48,\"all_waits_s\":48,\"waited_in_vain\":0,\"waits_in_vain_s\":0,\"started_without_room\":1,\"above_estimate\":1,\"median_s\":120,"
                         + "\"peak_mb\":3260,\"most_at_once\":2,\"busy_s\":240,\"several_at_once_s\":60,\"projects\":["
                         + "{\"project\":\"shop\",\"builds\":3,\"ended\":{\"failed\":1,\"succeeded\":2},"
                         + "\"started_by\":{\"codex\":1,\"person\":2},\"waited\":1,\"waited_for\":{\"memory\":1},"
-                        + "\"longest_wait_s\":48,\"started_without_room\":1,\"above_estimate\":1,\"median_s\":120,"
+                        + "\"longest_wait_s\":48,\"all_waits_s\":48,\"waited_in_vain\":0,\"waits_in_vain_s\":0,\"started_without_room\":1,\"above_estimate\":1,\"median_s\":120,"
                         + "\"peak_mb\":3260},"
                         + "{\"project\":\"tools\",\"builds\":1,\"ended\":{\"stopped\":1},\"started_by\":{\"person\":1},"
-                        + "\"waited\":0,\"waited_for\":{},\"longest_wait_s\":0,\"started_without_room\":0,"
+                        + "\"waited\":0,\"waited_for\":{},\"longest_wait_s\":0,\"all_waits_s\":0,\"waited_in_vain\":0,\"waits_in_vain_s\":0,\"started_without_room\":0,"
                         + "\"above_estimate\":0,\"median_s\":null,\"peak_mb\":0}]}\n",
                 print("--json"));
+    }
+
+    @Test
+    void countsTheWaitsThatOnlyAWrongEstimateCaused() throws IOException {
+        waited("memory", 100, 1_500, 1_400, BuildLog.End.SUCCEEDED);
+        waited("memory", 50, 1_500, 1_500, BuildLog.End.SUCCEEDED);
+        waited("memory", 40, 1_500, 1_501, BuildLog.End.SUCCEEDED);
+        waited("memory", 30, 1_500, 1_400, BuildLog.End.FAILED);
+        waited("memory", 20, 1_500, 0, BuildLog.End.SUCCEEDED);
+        waited("directory", 10, 1_500, 1_400, BuildLog.End.SUCCEEDED);
+        waited("turn", 10, 1_500, 1_400, BuildLog.End.SUCCEEDED);
+        waited("memory", 0, 1_500, 1_400, BuildLog.End.SUCCEEDED);
+
+        assertTrue(print().contains("at most 1 min 40 s, 4 min 20 s in total\n"), print());
+        assertTrue(print().contains("room for what they used: 2, 2 min 30 s in total\n"), print());
+        assertTrue(print("--json").contains(",\"waited_in_vain\":2,\"waits_in_vain_s\":150,"), print("--json"));
     }
 
     @ParameterizedTest
     @ValueSource(strings = {"--days", "--days 0", "--days 61", "--days x", "--project", "--jsn", "shop"})
     void refusesWhatItDoesNotKnow(String arguments) {
         assertEquals(Optional.empty(), StatsCommand.Request.parse(List.of(arguments.split(" "))));
+    }
+
+    private void waited(String waitedFor, long seconds, long free, long peak, BuildLog.End end) {
+        new BuildLog(home)
+                .add(
+                        new BuildLog.Entry(
+                                NOW.minusSeconds(60),
+                                Optional.of(Duration.ofSeconds(30)),
+                                "shop",
+                                "",
+                                false,
+                                Duration.ofSeconds(seconds),
+                                waitedFor,
+                                Optional.of(free),
+                                false,
+                                2_048,
+                                peak,
+                                end),
+                        NOW);
     }
 
     /** The first two run together for one minute, and the third starts when the second ends. */
@@ -89,7 +125,8 @@ class StatsCommandTest {
         new BuildLog(home)
                 .add(
                         new BuildLog.Entry(
-                                start, Optional.of(Duration.ofHours(1)), "shop", "", true, Duration.ZERO, "", false, 1, 9,
+                                start, Optional.of(Duration.ofHours(1)), "shop", "", true, Duration.ZERO, "", Optional.empty(),
+                                false, 1, 9,
                                 BuildLog.End.SUCCEEDED),
                         NOW);
     }
@@ -114,6 +151,7 @@ class StatsCommandTest {
                                 false,
                                 Duration.ofSeconds(waited),
                                 waitedFor,
+                                Optional.empty(),
                                 waited > 0,
                                 asked,
                                 peak,

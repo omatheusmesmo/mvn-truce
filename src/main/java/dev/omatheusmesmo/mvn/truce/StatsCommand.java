@@ -77,7 +77,10 @@ final class StatsCommand {
             lines.add("waited: " + all.waited()
                     + (all.waited() == 0
                             ? ""
-                            : " (" + counts(waiting(builds), StatsCommand::reason) + "), at most " + Messages.format(all.longestWait())));
+                            : " (" + counts(waiting(builds), StatsCommand::reason) + "), at most " + Messages.format(all.longestWait())
+                                    + ", " + Messages.format(all.allWaits()) + " in total"));
+            lines.add("waited although there was room for what they used: " + all.inVain()
+                    + (all.inVain() == 0 ? "" : ", " + Messages.format(all.waitsInVain()) + " in total"));
             lines.add("started without room: " + all.withoutRoom());
             lines.add("used more than they asked for: " + all.aboveEstimate());
             lines.add("together: at most " + together.most() + " at once, more than one during "
@@ -122,6 +125,9 @@ final class StatsCommand {
                 + ",\"waited\":" + summary.waited()
                 + ",\"waited_for\":" + object(waiting(builds), StatsCommand::reason)
                 + ",\"longest_wait_s\":" + summary.longestWait().toSeconds()
+                + ",\"all_waits_s\":" + summary.allWaits().toSeconds()
+                + ",\"waited_in_vain\":" + summary.inVain()
+                + ",\"waits_in_vain_s\":" + summary.waitsInVain().toSeconds()
                 + ",\"started_without_room\":" + summary.withoutRoom()
                 + ",\"above_estimate\":" + summary.aboveEstimate()
                 + ",\"median_s\":" + summary.median().map(Duration::toSeconds).map(String::valueOf).orElse("null")
@@ -172,6 +178,9 @@ final class StatsCommand {
             long notSucceeded,
             long waited,
             Duration longestWait,
+            Duration allWaits,
+            long inVain,
+            Duration waitsInVain,
             long withoutRoom,
             long aboveEstimate,
             Optional<Duration> median,
@@ -185,6 +194,9 @@ final class StatsCommand {
                     number(builds, entry -> entry.end() != BuildLog.End.SUCCEEDED),
                     number(builds, BuildLog.Entry::hadToWait),
                     builds.stream().map(BuildLog.Entry::waited).max(Comparator.naturalOrder()).orElse(Duration.ZERO),
+                    waits(builds, BuildLog.Entry::hadToWait),
+                    number(builds, BuildLog.Entry::waitedInVain),
+                    waits(builds, BuildLog.Entry::waitedInVain),
                     number(builds, BuildLog.Entry::withoutRoom),
                     number(builds, entry -> entry.peak() > entry.asked()),
                     times.isEmpty() ? Optional.empty() : Optional.of(times.get(times.size() / 2)),
@@ -193,6 +205,13 @@ final class StatsCommand {
 
         private static long number(List<BuildLog.Entry> builds, Predicate<BuildLog.Entry> condition) {
             return builds.stream().filter(condition).count();
+        }
+
+        private static Duration waits(List<BuildLog.Entry> builds, Predicate<BuildLog.Entry> condition) {
+            return builds.stream()
+                    .filter(condition)
+                    .map(BuildLog.Entry::waited)
+                    .reduce(Duration.ZERO, Duration::plus);
         }
     }
 

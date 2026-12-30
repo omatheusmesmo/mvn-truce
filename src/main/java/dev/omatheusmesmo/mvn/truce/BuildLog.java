@@ -120,6 +120,7 @@ final class BuildLog {
     /**
      * @param took        empty when nobody saw the end
      * @param waitedFor   what the build waited for at first, or nothing
+     * @param free        megabytes that it could have used when it began to wait, when somebody saw it
      * @param withoutRoom whether it started although its memory was not free
      * @param asked       megabytes
      * @param peak        megabytes, or 0 when nothing was measured
@@ -132,6 +133,7 @@ final class BuildLog {
             boolean longRunning,
             Duration waited,
             String waitedFor,
+            Optional<Long> free,
             boolean withoutRoom,
             long asked,
             long peak,
@@ -139,7 +141,7 @@ final class BuildLog {
 
         /** A build whose end nobody saw. It was found later through its ticket. */
         static Entry found(Ticket ticket) {
-            Admission admission = new Admission(ticket.waited(), ticket.waitingFor().orElse(""), false);
+            Admission admission = new Admission(ticket.waited(), ticket.waitingFor().orElse(""), Optional.empty(), false);
             End end = ticket.running() ? End.STOPPED : End.LEFT_THE_QUEUE;
             return of(ticket, admission, ticket.seen().peak(), Optional.empty(), end);
         }
@@ -154,6 +156,7 @@ final class BuildLog {
                     ticket.longRunning(),
                     admission.waited(),
                     admission.waitedFor(),
+                    admission.free(),
                     admission.withoutRoom(),
                     ticket.estimate(),
                     peak,
@@ -162,6 +165,15 @@ final class BuildLog {
 
         boolean hadToWait() {
             return waited.compareTo(Duration.ofSeconds(1)) >= 0;
+        }
+
+        /**
+         * Whether the build waited for memory although there was room for what it then used, so that only a wrong
+         * estimate held it. A build that did not succeed may have ended before it used the most.
+         */
+        boolean waitedInVain() {
+            boolean known = waitedFor.equals("memory") && end == End.SUCCEEDED && peak > 0;
+            return hadToWait() && known && free.filter(room -> peak <= room).isPresent();
         }
 
         String toLine() {
@@ -174,6 +186,7 @@ final class BuildLog {
                     "long-running=" + longRunning,
                     "waited=" + waited,
                     "waited-for=" + waitedFor,
+                    "free-mb=" + free.map(String::valueOf).orElse(""),
                     "without-room=" + withoutRoom,
                     "asked-mb=" + asked,
                     "peak-mb=" + peak,
@@ -199,6 +212,9 @@ final class BuildLog {
                         Boolean.parseBoolean(fields.get("long-running")),
                         Duration.parse(fields.getOrDefault("waited", "PT0S")),
                         fields.getOrDefault("waited-for", ""),
+                        Optional.of(fields.getOrDefault("free-mb", ""))
+                                .filter(text -> !text.isEmpty())
+                                .map(Long::valueOf),
                         Boolean.parseBoolean(fields.get("without-room")),
                         Long.parseLong(fields.getOrDefault("asked-mb", "0")),
                         Long.parseLong(fields.getOrDefault("peak-mb", "0")),

@@ -42,7 +42,7 @@ class BuildLogTest {
     void keepsANameWithControlCharactersInOneLine() throws IOException {
         BuildLog log = new BuildLog(home);
         BuildLog.Entry entry = new BuildLog.Entry(
-                NOW, Optional.empty(), "a\tend=FAILED\nb", "", false, Duration.ZERO, "", false, 1, 1, BuildLog.End.SUCCEEDED);
+                NOW, Optional.empty(), "a\tend=FAILED\nb", "", false, Duration.ZERO, "", Optional.empty(), false, 1, 1, BuildLog.End.SUCCEEDED);
 
         log.add(entry, NOW);
 
@@ -50,6 +50,16 @@ class BuildLogTest {
         assertEquals(1, read.size());
         assertEquals("a end=FAILED b", read.get(0).project());
         assertEquals(BuildLog.End.SUCCEEDED, read.get(0).end());
+    }
+
+    @Test
+    void readsTheLinesOfAnOlderVersion() {
+        BuildLog.Entry entry = entry(NOW, Optional.empty());
+
+        BuildLog.Entry read = BuildLog.Entry.from(entry.toLine().replace("\tfree-mb=-120", "")).orElseThrow();
+
+        assertEquals(Optional.empty(), read.free());
+        assertEquals(entry.waited(), read.waited());
     }
 
     @Test
@@ -131,6 +141,17 @@ class BuildLogTest {
 
     private static BuildLog.Entry entry(Instant started, Optional<Duration> took) {
         return new BuildLog.Entry(
-                started, took, "shop", "codex", false, Duration.ofSeconds(48), "memory", true, 2048, 3260, BuildLog.End.FAILED);
+                started,
+                took,
+                "shop",
+                "codex",
+                false,
+                Duration.ofSeconds(48),
+                "memory",
+                Optional.of(-120L),
+                true,
+                2048,
+                3260,
+                BuildLog.End.FAILED);
     }
 }

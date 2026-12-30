@@ -101,7 +101,8 @@ java -jar mvn-truce.jar stats --days 30 --project shop --json
 last 7 days: 42 builds, and 2 development modes
 ended: 4 failed, 1 left the queue, 1 stopped, 36 succeeded
 started: 9 by hand, 25 by claude-code, 8 by codex
-waited: 3 (1 directory, 2 memory), at most 48 s
+waited: 3 (1 directory, 2 memory), at most 48 s, 1 min 20 s in total
+waited although there was room for what they used: 1, 21 s in total
 started without room: 0
 used more than they asked for: 4
 together: at most 3 at once, more than one during 14 min of 73 min
@@ -114,8 +115,9 @@ docs                                 12       2       0             -         21
 - `failed` in the table counts every build that did not succeed. A build that was stopped or killed after it started is noticed by the next build.
 - `left the queue` counts the builds that somebody or something stopped while they waited, and that were not started again within five minutes. The next build notices them, and they count as `failed` in the table.
 - `waited` names what a build waited for first.
+- `waited although there was room for what they used` counts builds that waited for memory, succeeded, and would have fit from the beginning, had they asked only for what they then used. Builds from before this was recorded are not in it.
 - Builds that the queue leaves alone, such as `dependency:tree` or a Maven started by another build, are not counted. Development modes count only in the first line.
-- Each build adds one line to a file of the day in `~/.m2/mvn-truce/history`, with its project, the agent, times, memory and result, and no directories or arguments. Files are deleted after 60 days, and nothing leaves the computer.
+- Each build adds one line to a file of the day in `~/.m2/mvn-truce/history`, with its project, the agent, times, memory used and free, and result, and no directories or arguments. Files are deleted after 60 days, and nothing leaves the computer.
 
 ## Coding agents
 

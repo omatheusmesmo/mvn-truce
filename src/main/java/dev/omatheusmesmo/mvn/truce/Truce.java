@@ -117,14 +117,14 @@ final class Truce {
                 memory::treeUsage,
                 config,
                 PAUSE);
-        AtomicReference<String> waitedFor = new AtomicReference<>("");
+        AtomicReference<Decision> held = new AtomicReference<>();
         Gate.Passage passage;
         try (IdleMemory idle = new IdleMemory()) {
             passage = gate.enter(ticket, new Gate.Observer() {
 
                 @Override
                 public void waits(Gate.Waiting waiting) {
-                    waitedFor.compareAndSet("", waiting.decision().reason());
+                    held.compareAndSet(null, waiting.decision());
                     output.queue(messages.waiting(waiting));
                     idle.release();
                 }
@@ -148,7 +148,8 @@ final class Truce {
 
         Admission admission = new Admission(
                 passage.waited(),
-                waitedFor.get(),
+                Optional.ofNullable(held.get()).map(Decision::reason).orElse(""),
+                Optional.ofNullable(held.get()).map(Decision::free),
                 passage.result() == Gate.Result.FORCED
                         || passage.decision().outcome() == Decision.Outcome.START_TOO_LARGE);
         if (passage.result() == Gate.Result.REFUSED) {
