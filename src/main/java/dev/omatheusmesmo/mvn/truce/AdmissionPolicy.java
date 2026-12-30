@@ -14,6 +14,12 @@ final class AdmissionPolicy {
      */
     static final Duration PASSING_LIMIT = Duration.ofMinutes(2);
 
+    /**
+     * How long a build waits for room that only other programs can make. The queue does not know when they give their
+     * memory back, if ever.
+     */
+    static final Duration WAIT_FOR_OTHER_PROGRAMS = Duration.ofMinutes(2);
+
     /** How long a build needs to show what it takes. */
     static final Duration SETTLING = Duration.ofMinutes(1);
 
@@ -71,10 +77,25 @@ final class AdmissionPolicy {
      */
     static boolean mayForce(Ticket mine, List<Ticket> others, Decision decision, MemorySnapshot memory, Instant now) {
         List<Ticket> builds = withMemory(others);
-        long untouched = Math.min(decision.reserve(), memory.total() / UNTOUCHED_PART);
         return builds.stream().noneMatch(ticket -> ticket.startedWithin(SETTLING, now))
                 && waitingForMemory(others).noneMatch(ticket -> Ticket.ARRIVAL.compare(ticket, mine) < 0)
-                && (noneWillEnd(builds) || decision.free() + decision.reserve() - mine.estimate() >= untouched);
+                && (noneWillEnd(builds) || leavesEnough(mine, decision, memory));
+    }
+
+    /**
+     * Whether a build without room has to wait no longer than {@link #WAIT_FOR_OTHER_PROGRAMS}. Starting so early must
+     * not take the last memory of the computer, also when nothing else runs that will end.
+     */
+    static boolean waitsOnlyForOtherPrograms(
+            Ticket mine, List<Ticket> others, Decision decision, MemorySnapshot memory) {
+        boolean decided = decision.outcome() == Decision.Outcome.WAIT_FOR_MEMORY
+                || decision.outcome() == Decision.Outcome.WAIT_FOR_TURN;
+        return decided && noneWillEnd(withMemory(others)) && leavesEnough(mine, decision, memory);
+    }
+
+    private static boolean leavesEnough(Ticket mine, Decision decision, MemorySnapshot memory) {
+        long untouched = Math.min(decision.reserve(), memory.total() / UNTOUCHED_PART);
+        return decision.free() + decision.reserve() - mine.estimate() >= untouched;
     }
 
     /** Whether waiting longer would bring no memory back. */

@@ -60,6 +60,7 @@ Other programs count too, because the decision uses the memory of the whole comp
 - Small builds can pass a large one that does not fit yet, for two minutes at most while other builds run.
 - Builds started by a person go before the ones of agents.
 - After ten minutes a build may use part of the reserve, the one that came first before the others. The next one follows a minute later, or as soon as the previous one ends. An eighth of the memory stays free, or the whole reserve when that is less, because `systemd-oomd` ends a whole terminal when less than a tenth is left and the swap is full. When there is not even room for that, the build waits until no other build that will end is running, and then starts anyway.
+- While no other build that will end is running, a build may use the reserve in the same way after two minutes, because only other programs could make room then and nobody knows when.
 - Two builds do not write to the same directory at the same time. What counts are the modules that each one builds: a build of one module and one of the whole project take turns, and builds of different modules (`-pl`) run together. This wait has no time limit, because the second build would break the first.
 - Worktrees are separate directories, so their builds run together, and they share what was learned about the project.
 
@@ -123,7 +124,7 @@ An agent sees a silent terminal and may decide that the build is stuck, stop it,
 While waiting, and again every minute. This goes to the error stream, so neither `--quiet` nor `mvn verify | tail` hides it:
 
 ```
-[mvn-truce] Queued and not started yet: it needs 3.4 GB and 1.2 GB is free besides the 3.1 GB kept in reserve, running now: shop in shop-fix on fix/cart (codex). It starts on its own when there is room. After 10 min it may use part of the reserve, or starts anyway once no other build runs. A time limit of this command counts the wait too. If the command is stopped before the build starts, the same command keeps this place and the time waited for 5 min. state=queued reason=memory need_mb=3482 free_mb=1229 reserve_mb=3144 waited_s=0
+[mvn-truce] Queued and not started yet: it needs 3.4 GB and 1.2 GB is free besides the 3.1 GB kept in reserve, running now: shop in shop-fix on fix/cart (codex). It starts on its own when there is room. It may use part of the reserve after 2 min if no other build runs, or else after 10 min. From then on it starts anyway once no other build runs. A time limit of this command counts the wait too. If the command is stopped before the build starts, the same command keeps this place and the time waited for 5 min. state=queued reason=memory need_mb=3482 free_mb=1229 reserve_mb=3144 waited_s=0
 ```
 
 When it starts:
@@ -191,7 +192,7 @@ Sizes are written as `4G`, `4GB` or `800M`, and times as `90s`, `10m`, `1h` or `
 | `truce.reserve` | a tenth of the memory, at least 1 GB | Memory to leave for everything else, or `0` |
 | `truce.group` | `mvntruce` | Name of the group with the shared limit, up to 30 lower case letters and digits. Only from the file of the user |
 | `truce.default-estimate` | `2G` | What to ask for when nothing is known about the project |
-| `truce.max-wait` | `10m` | How long to wait before a build may use part of the reserve. It takes longer when too little memory would be left, or when several builds wait |
+| `truce.max-wait` | `10m` | How long to wait before a build may use part of the reserve, or two minutes when that is less and no other build runs. It takes longer when too little memory would be left, or when several builds wait |
 | `truce.on-timeout` | `run` | `run` starts the build as soon as enough memory is left for the computer, unless another one writes to its directory. `fail` ends it before any goal, in all cases |
 | `truce.report` | `auto` | `auto` prints the peak for agents and for builds that waited, `on` always and with the largest steps, `off` never |
 

@@ -196,9 +196,16 @@ final class Messages {
         if (onTimeout == TimeoutAction.FAIL) {
             return start + ", or gives up after waiting " + format(maxWait) + ".";
         }
-        return waitsForDirectory(decision)
-                ? start + "."
-                : start + ". After " + format(maxWait) + " it may use part of the reserve, or starts anyway once no other build runs.";
+        return waitsForDirectory(decision) ? start + "." : start + ". " + withoutRoom();
+    }
+
+    private String withoutRoom() {
+        Duration alone = AdmissionPolicy.WAIT_FOR_OTHER_PROGRAMS;
+        return alone.compareTo(maxWait) < 0
+                ? "It may use part of the reserve after " + format(alone) + " if no other build runs, or else after "
+                        + format(maxWait) + ". From then on it starts anyway once no other build runs."
+                : "After " + format(maxWait)
+                        + " it may use part of the reserve, or starts anyway once no other build runs.";
     }
 
     private static boolean waitsForDirectory(Decision decision) {

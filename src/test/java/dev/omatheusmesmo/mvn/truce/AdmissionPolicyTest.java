@@ -163,6 +163,17 @@ class AdmissionPolicyTest {
     }
 
     @Test
+    void aBuildNeedNotWaitLongForOtherPrograms() {
+        List<Ticket> development = List.of(longRunning(1).started(EARLIER));
+
+        assertTrue(waitsOnlyForOtherPrograms(List.of(), 8_750));
+        assertTrue(waitsOnlyForOtherPrograms(development, 8_750));
+        assertTrue(waitsOnlyForOtherPrograms(List.of(waiting(3, 5_000, 600)), 8_750));
+        assertFalse(waitsOnlyForOtherPrograms(List.of(), 8_749));
+        assertFalse(waitsOnlyForOtherPrograms(List.of(running(1, 0)), 8_750));
+    }
+
+    @Test
     void anAgentThatCameFirstIsNotForcedToWaitForEveryPerson() {
         Ticket agent = ticket(1, 5_000, 60, "claude-code");
         Ticket person = waiting(2, 5_000, 5);
@@ -235,6 +246,13 @@ class AdmissionPolicyTest {
             Ticket mine, List<Ticket> others, MemorySnapshot memory, long reserve, Map<Long, Long> usage) {
         Decision decision = new AdmissionPolicy(reserve).decide(mine, others, memory, usage, NOW);
         return AdmissionPolicy.mayForce(mine, others, decision, memory, NOW);
+    }
+
+    private static boolean waitsOnlyForOtherPrograms(List<Ticket> others, long available) {
+        Ticket mine = waiting(2, 5_000, 120);
+        MemorySnapshot memory = new MemorySnapshot(TOTAL, available);
+        Decision decision = new AdmissionPolicy(5_000).decide(mine, others, memory, Map.of(), NOW);
+        return AdmissionPolicy.waitsOnlyForOtherPrograms(mine, others, decision, memory);
     }
 
     private static Decision.Outcome decide(

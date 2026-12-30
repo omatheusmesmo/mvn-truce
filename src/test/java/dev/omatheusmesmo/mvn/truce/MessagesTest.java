@@ -29,6 +29,13 @@ class MessagesTest {
     }
 
     @Test
+    void saysWhenABuildMayUseTheReserve() {
+        String text = waiting(500, 3_100);
+
+        assertTrue(text.contains("after 2 min if no other build runs, or else after 10 min."), text);
+    }
+
+    @Test
     void namesTheProcessThatHoldsTheDirectory() {
         Ticket holder = ticket().started(Instant.now().minusSeconds(250));
 

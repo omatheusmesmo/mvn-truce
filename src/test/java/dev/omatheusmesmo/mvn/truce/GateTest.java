@@ -34,6 +34,7 @@ class GateTest {
     private static final MemorySnapshot NO_ROOM = new MemorySnapshot(16_000, 100);
     private static final MemorySnapshot ROOM_FOR_ONE = new MemorySnapshot(16_000, 4_000);
     private static final Duration MAX_WAIT = Duration.ofMillis(300);
+    private static final Duration LONGER_WAIT = AdmissionPolicy.WAIT_FOR_OTHER_PROGRAMS.plusSeconds(2);
     private static final Instant ARRIVED = Instant.parse("2026-12-28T12:00:00Z");
 
     @TempDir
@@ -159,6 +160,22 @@ class GateTest {
 
         assertEquals(Gate.Result.FORCED, passage.result());
         assertTrue(passage.waited().compareTo(MAX_WAIT.multipliedBy(2)) > 0);
+    }
+
+    @Test
+    void waitsNoLongerThanItHasToForOtherPrograms() throws Exception {
+        MemorySnapshot roomInTheReserve = new MemorySnapshot(4_000, 2_500);
+
+        Gate.Passage early = enterAfterWaitingForOtherPrograms(roomInTheReserve, "run");
+        Gate.Passage withTooLittleLeft = enterAfterWaitingForOtherPrograms(new MemorySnapshot(4_000, 2_499), "run");
+        Gate.Passage refused = enterAfterWaitingForOtherPrograms(roomInTheReserve, "fail");
+
+        assertEquals(Gate.Result.FORCED, early.result());
+        assertTrue(early.waited().compareTo(LONGER_WAIT) < 0, early.waited().toString());
+        assertEquals(Gate.Result.FORCED, withTooLittleLeft.result());
+        assertTrue(withTooLittleLeft.waited().compareTo(LONGER_WAIT) >= 0, withTooLittleLeft.waited().toString());
+        assertEquals(Gate.Result.REFUSED, refused.result());
+        assertTrue(refused.waited().compareTo(LONGER_WAIT) >= 0, refused.waited().toString());
     }
 
     @Test
@@ -351,6 +368,18 @@ class GateTest {
         enter(inSharedDirectory(ProcessHandle.current()), () -> ROOM, "run");
 
         assertTrue(waited.get().toSeconds() >= 5, waited.get().toString());
+    }
+
+    private Gate.Passage enterAfterWaitingForOtherPrograms(MemorySnapshot memory, String onTimeout) throws Exception {
+        other.destroyForcibly();
+        other = new ProcessBuilder("sleep", "60").start();
+        leavePlace(in("/work/shop", other.toHandle()).waiting("memory", AdmissionPolicy.WAIT_FOR_OTHER_PROGRAMS));
+        Ticket again = in("/work/shop", ProcessHandle.current());
+        try {
+            return gate(() -> memory, onTimeout, LONGER_WAIT).enter(again, waiting -> {});
+        } finally {
+            store.remove(again);
+        }
     }
 
     private void leavePlace(Ticket ticket) throws IOException {

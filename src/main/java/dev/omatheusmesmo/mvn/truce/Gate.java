@@ -249,11 +249,14 @@ final class Gate {
         if (decision.starts()) {
             return Optional.of(Result.ADMITTED);
         }
-        if (waited.compareTo(maxWait) < 0) {
-            return Optional.empty();
-        }
+        boolean longEnough = waited.compareTo(maxWait) >= 0;
         if (onTimeout == TimeoutAction.FAIL) {
-            return Optional.of(Result.REFUSED);
+            return longEnough ? Optional.of(Result.REFUSED) : Optional.empty();
+        }
+        if (!longEnough
+                && (waited.compareTo(AdmissionPolicy.WAIT_FOR_OTHER_PROGRAMS) < 0
+                        || !AdmissionPolicy.waitsOnlyForOtherPrograms(ticket, others, decision, snapshot))) {
+            return Optional.empty();
         }
         return decision.outcome() != Decision.Outcome.WAIT_FOR_DIRECTORY
                         && AdmissionPolicy.mayForce(ticket, others, decision, snapshot, now)
