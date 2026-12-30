@@ -56,6 +56,7 @@ A build asks for the highest of the last five peaks of its kind, after taking a 
 
 Other programs count too, because the decision uses the memory of the whole computer.
 
+- A build that waits gives back the memory that it does not need. With the G1 collector, the default of the JVM on most computers, that is almost half of what Maven holds after it has read a large project.
 - Small builds can pass a large one that does not fit yet, for two minutes at most while other builds run.
 - Builds started by a person go before the ones of agents.
 - After ten minutes a build starts even without room, the one that came first before the others. The next one follows a minute later, or as soon as the previous one ends.

@@ -118,29 +118,33 @@ final class Truce {
                 config,
                 PAUSE);
         AtomicReference<String> waitedFor = new AtomicReference<>("");
-        Gate.Passage passage = gate.enter(ticket, new Gate.Observer() {
+        Gate.Passage passage;
+        try (IdleMemory idle = new IdleMemory()) {
+            passage = gate.enter(ticket, new Gate.Observer() {
 
-            @Override
-            public void waits(Gate.Waiting waiting) {
-                waitedFor.compareAndSet("", waiting.decision().reason());
-                output.queue(messages.waiting(waiting));
-            }
-
-            @Override
-            public void returned(Duration waitedBefore) {
-                output.queue(messages.returned(waitedBefore));
-            }
-
-            @Override
-            public void found(Ticket ended) {
-                log.add(BuildLog.Entry.found(ended), Instant.now());
-                try {
-                    history.learnFrom(ended, memory.killed());
-                } catch (IOException e) {
-                    return;
+                @Override
+                public void waits(Gate.Waiting waiting) {
+                    waitedFor.compareAndSet("", waiting.decision().reason());
+                    output.queue(messages.waiting(waiting));
+                    idle.release();
                 }
-            }
-        });
+
+                @Override
+                public void returned(Duration waitedBefore) {
+                    output.queue(messages.returned(waitedBefore));
+                }
+
+                @Override
+                public void found(Ticket ended) {
+                    log.add(BuildLog.Entry.found(ended), Instant.now());
+                    try {
+                        history.learnFrom(ended, memory.killed());
+                    } catch (IOException e) {
+                        return;
+                    }
+                }
+            });
+        }
 
         Admission admission = new Admission(
                 passage.waited(),
