@@ -59,7 +59,7 @@ Other programs count too, because the decision uses the memory of the whole comp
 - A build that waits gives back the memory that it does not need. With the G1 collector, the default of the JVM on most computers, that is almost half of what Maven holds after it has read a large project.
 - Small builds can pass a large one that does not fit yet, for two minutes at most while other builds run.
 - Builds started by a person go before the ones of agents.
-- After ten minutes a build starts even without room, the one that came first before the others. The next one follows a minute later, or as soon as the previous one ends.
+- After ten minutes a build may use part of the reserve, the one that came first before the others. The next one follows a minute later, or as soon as the previous one ends. An eighth of the memory stays free, or the whole reserve when that is less, because `systemd-oomd` ends a whole terminal when less than a tenth is left and the swap is full. When there is not even room for that, the build waits until no other build that will end is running, and then starts anyway.
 - Two builds do not write to the same directory at the same time. What counts are the modules that each one builds: a build of one module and one of the whole project take turns, and builds of different modules (`-pl`) run together. This wait has no time limit, because the second build would break the first.
 - Worktrees are separate directories, so their builds run together, and they share what was learned about the project.
 
@@ -123,7 +123,7 @@ An agent sees a silent terminal and may decide that the build is stuck, stop it,
 While waiting, and again every minute. This goes to the error stream, so neither `--quiet` nor `mvn verify | tail` hides it:
 
 ```
-[mvn-truce] Queued and not started yet: it needs 3.4 GB and 1.2 GB is free besides the 3.1 GB kept in reserve, running now: shop in shop-fix on fix/cart (codex). It starts on its own when there is room. After 10 min it starts even without room, one build per minute. A time limit of this command counts the wait too. If the command is stopped before the build starts, the same command keeps this place and the time waited for 5 min. state=queued reason=memory need_mb=3482 free_mb=1229 reserve_mb=3144 waited_s=0
+[mvn-truce] Queued and not started yet: it needs 3.4 GB and 1.2 GB is free besides the 3.1 GB kept in reserve, running now: shop in shop-fix on fix/cart (codex). It starts on its own when there is room. After 10 min it may use part of the reserve, or starts anyway once no other build runs. A time limit of this command counts the wait too. If the command is stopped before the build starts, the same command keeps this place and the time waited for 5 min. state=queued reason=memory need_mb=3482 free_mb=1229 reserve_mb=3144 waited_s=0
 ```
 
 When it starts:
@@ -191,8 +191,8 @@ Sizes are written as `4G`, `4GB` or `800M`, and times as `90s`, `10m`, `1h` or `
 | `truce.reserve` | a tenth of the memory, at least 1 GB | Memory to leave for everything else, or `0` |
 | `truce.group` | `mvntruce` | Name of the group with the shared limit, up to 30 lower case letters and digits. Only from the file of the user |
 | `truce.default-estimate` | `2G` | What to ask for when nothing is known about the project |
-| `truce.max-wait` | `10m` | How long to wait for memory. Builds that start without room do so one after the other, so with several of them it takes longer |
-| `truce.on-timeout` | `run` | `run` starts the build anyway, unless another one writes to its directory. `fail` ends it before any goal, in both cases |
+| `truce.max-wait` | `10m` | How long to wait before a build may use part of the reserve. It takes longer when too little memory would be left, or when several builds wait |
+| `truce.on-timeout` | `run` | `run` starts the build as soon as enough memory is left for the computer, unless another one writes to its directory. `fail` ends it before any goal, in all cases |
 | `truce.report` | `auto` | `auto` prints the peak for agents and for builds that waited, `on` always and with the largest steps, `off` never |
 
 ## The shared limit

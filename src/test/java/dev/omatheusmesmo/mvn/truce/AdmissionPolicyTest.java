@@ -129,11 +129,37 @@ class AdmissionPolicyTest {
         Ticket first = waiting(1, 5_000, 30);
         Ticket second = waiting(2, 5_000, 10);
 
-        assertTrue(AdmissionPolicy.mayForce(first, List.of(second), NOW));
-        assertFalse(AdmissionPolicy.mayForce(second, List.of(first), NOW));
-        assertFalse(AdmissionPolicy.mayForce(second, List.of(first.started(NOW.minusSeconds(59))), NOW));
-        assertTrue(AdmissionPolicy.mayForce(second, List.of(first.started(NOW.minusSeconds(60))), NOW));
-        assertTrue(AdmissionPolicy.mayForce(second, List.of(first.started(NOW.plusSeconds(600))), NOW));
+        assertTrue(mayForce(first, List.of(second)));
+        assertFalse(mayForce(second, List.of(first)));
+        assertFalse(mayForce(second, List.of(first.started(NOW.minusSeconds(59)))));
+        assertTrue(mayForce(second, List.of(first.started(NOW.minusSeconds(60)))));
+        assertTrue(mayForce(second, List.of(first.started(NOW.plusSeconds(600)))));
+    }
+
+    @Test
+    void aBuildWithoutRoomLeavesEnoughForTheComputer() {
+        List<Ticket> running = List.of(running(1, 5_322), running(2, 5_383));
+        Map<Long, Long> usage = Map.of(1L, 3_584L, 2L, 2_662L);
+
+        assertFalse(mayForce(waiting(3, 3_154, 600), running, new MemorySnapshot(31_445, 8_806), 6_144, usage));
+        assertFalse(mayForce(waiting(3, 3_154, 600), running, new MemorySnapshot(31_445, 11_542), 6_144, usage));
+        assertTrue(mayForce(waiting(3, 3_154, 600), running, new MemorySnapshot(31_445, 11_543), 6_144, usage));
+    }
+
+    @Test
+    void aBuildWithoutRoomNeedNotLeaveMoreThanTheReserve() {
+        List<Ticket> running = List.of(running(1, 1_000));
+
+        assertTrue(mayForce(waiting(2, 4_000, 600), running, new MemorySnapshot(TOTAL, 4_000), 0, Map.of(1L, 1_000L)));
+        assertFalse(mayForce(waiting(2, 4_000, 600), running, new MemorySnapshot(TOTAL, 3_999), 0, Map.of(1L, 1_000L)));
+    }
+
+    @Test
+    void aBuildWithoutRoomDoesNotWaitWhenNoMemoryWillComeBack() {
+        Ticket development = longRunning(1).started(EARLIER);
+
+        assertTrue(mayForce(waiting(2, 5_000, 600), List.of(development), new MemorySnapshot(TOTAL, 100), RESERVE, Map.of()));
+        assertTrue(mayForce(waiting(2, 5_000, 600), List.of(), new MemorySnapshot(TOTAL, 100), RESERVE, Map.of()));
     }
 
     @Test
@@ -141,8 +167,8 @@ class AdmissionPolicyTest {
         Ticket agent = ticket(1, 5_000, 60, "claude-code");
         Ticket person = waiting(2, 5_000, 5);
 
-        assertTrue(AdmissionPolicy.mayForce(agent, List.of(person), NOW));
-        assertFalse(AdmissionPolicy.mayForce(person, List.of(agent), NOW));
+        assertTrue(mayForce(agent, List.of(person)));
+        assertFalse(mayForce(person, List.of(agent)));
     }
 
     @Test
@@ -152,7 +178,7 @@ class AdmissionPolicyTest {
         Ticket mine = waiting(3, 5_000, 10);
 
         assertEquals(START, decide(mine, List.of(running, blocked), 9_000, Map.of(1L, 1_000L)));
-        assertTrue(AdmissionPolicy.mayForce(mine, List.of(running, blocked), NOW));
+        assertTrue(mayForce(mine, List.of(running, blocked)));
     }
 
     @Test
@@ -179,7 +205,7 @@ class AdmissionPolicyTest {
 
         assertEquals(WAIT_FOR_DIRECTORY, decide(writingTo(2, "/work/shop"), List.of(inside), 25_000, Map.of()));
         assertEquals(START_TOO_LARGE, decide(waiting(2, 40_000, 0), List.of(inside), 20_000, Map.of()));
-        assertTrue(AdmissionPolicy.mayForce(waiting(2, 5_000, 30), List.of(inside), NOW));
+        assertTrue(mayForce(waiting(2, 5_000, 30), List.of(inside)));
     }
 
     private static Ticket inside(long pid, String output) {
@@ -199,6 +225,16 @@ class AdmissionPolicyTest {
                 false,
                 true,
                 Ticket.Seen.NOTHING);
+    }
+
+    private static boolean mayForce(Ticket mine, List<Ticket> others) {
+        return mayForce(mine, others, new MemorySnapshot(TOTAL, TOTAL), RESERVE, Map.of());
+    }
+
+    private static boolean mayForce(
+            Ticket mine, List<Ticket> others, MemorySnapshot memory, long reserve, Map<Long, Long> usage) {
+        Decision decision = new AdmissionPolicy(reserve).decide(mine, others, memory, usage, NOW);
+        return AdmissionPolicy.mayForce(mine, others, decision, memory, NOW);
     }
 
     private static Decision.Outcome decide(

@@ -198,7 +198,7 @@ final class Messages {
         }
         return waitsForDirectory(decision)
                 ? start + "."
-                : start + ". After " + format(maxWait) + " it starts even without room, one build per minute.";
+                : start + ". After " + format(maxWait) + " it may use part of the reserve, or starts anyway once no other build runs.";
     }
 
     private static boolean waitsForDirectory(Decision decision) {

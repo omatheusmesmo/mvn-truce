@@ -131,7 +131,8 @@ final class Gate {
                 }
             }
             List<Ticket> others = others();
-            Decision decision = policy.decide(ticket, others, memory.get(), used, now);
+            MemorySnapshot snapshot = memory.get();
+            Decision decision = policy.decide(ticket, others, snapshot, used, now);
             boolean withoutQueue = locked.isPresent()
                     && !ticket.inside()
                     && decision.outcome() != Decision.Outcome.WAIT_FOR_DIRECTORY;
@@ -140,7 +141,7 @@ final class Gate {
             }
             Optional<Result> result = withoutQueue && !decidedBefore
                     ? Optional.of(Result.UNDECIDED)
-                    : result(ticket, others, decision, waited(), now);
+                    : result(ticket, others, decision, snapshot, waited(), now);
             if (result.isPresent() && result.get() != Result.REFUSED && !start(now)) {
                 decision = decision.with(Decision.Outcome.WAIT_FOR_DIRECTORY);
                 result = Optional.empty();
@@ -239,7 +240,12 @@ final class Gate {
 
     /** Empty while the build has to keep waiting. */
     private Optional<Result> result(
-            Ticket ticket, List<Ticket> others, Decision decision, Duration waited, Instant now) {
+            Ticket ticket,
+            List<Ticket> others,
+            Decision decision,
+            MemorySnapshot snapshot,
+            Duration waited,
+            Instant now) {
         if (decision.starts()) {
             return Optional.of(Result.ADMITTED);
         }
@@ -250,7 +256,7 @@ final class Gate {
             return Optional.of(Result.REFUSED);
         }
         return decision.outcome() != Decision.Outcome.WAIT_FOR_DIRECTORY
-                        && AdmissionPolicy.mayForce(ticket, others, now)
+                        && AdmissionPolicy.mayForce(ticket, others, decision, snapshot, now)
                 ? Optional.of(Result.FORCED)
                 : Optional.empty();
     }

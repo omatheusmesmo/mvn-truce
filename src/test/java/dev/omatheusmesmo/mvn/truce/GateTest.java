@@ -85,11 +85,11 @@ class GateTest {
     }
 
     @Test
-    void startsWithoutRoomAfterTheLongestWait() throws Exception {
+    void usesPartOfTheReserveAfterTheLongestWait() throws Exception {
         store.save(ticketOf(other.toHandle()).started(Instant.now().minus(AdmissionPolicy.SETTLING)));
         List<Gate.Waiting> notices = new ArrayList<>();
 
-        Gate.Passage passage = gate(() -> NO_ROOM, "run").enter(ticketOf(ProcessHandle.current()), notices::add);
+        Gate.Passage passage = gate(() -> new MemorySnapshot(6_000, 4_800), "run").enter(ticketOf(ProcessHandle.current()), notices::add);
 
         assertEquals(Gate.Result.FORCED, passage.result());
         assertTrue(passage.waited().compareTo(MAX_WAIT) >= 0);
@@ -157,6 +157,18 @@ class GateTest {
 
         Gate.Passage passage = enter(ticketOf(ProcessHandle.current()), () -> NO_ROOM, "run");
 
+        assertEquals(Gate.Result.FORCED, passage.result());
+        assertTrue(passage.waited().compareTo(MAX_WAIT.multipliedBy(2)) > 0);
+    }
+
+    @Test
+    void waitsForARunningBuildWhenTheComputerWouldRunOutOfMemory() throws Exception {
+        store.save(ticketOf(other.toHandle()).started(Instant.now().minus(AdmissionPolicy.SETTLING)));
+        endOtherAfter(MAX_WAIT.multipliedBy(3));
+
+        Gate.Passage passage = enter(ticketOf(ProcessHandle.current()), () -> NO_ROOM, "run");
+
+        assertFalse(other.isAlive());
         assertEquals(Gate.Result.FORCED, passage.result());
         assertTrue(passage.waited().compareTo(MAX_WAIT.multipliedBy(2)) > 0);
     }

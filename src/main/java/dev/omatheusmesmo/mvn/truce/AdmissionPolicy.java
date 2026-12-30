@@ -17,6 +17,12 @@ final class AdmissionPolicy {
     /** How long a build needs to show what it takes. */
     static final Duration SETTLING = Duration.ofMinutes(1);
 
+    /**
+     * The part of the memory that even a build that waited long enough leaves alone. With a full swap, systemd-oomd ends
+     * a whole terminal once less than a tenth is available.
+     */
+    private static final int UNTOUCHED_PART = 8;
+
     private final long reserve;
 
     AdmissionPolicy(long reserve) {
@@ -28,7 +34,7 @@ final class AdmissionPolicy {
             Ticket mine, List<Ticket> others, MemorySnapshot memory, Map<Long, Long> usage, Instant now) {
         List<Ticket> builds = withMemory(others);
         List<Ticket> running = builds.stream().filter(Ticket::running).toList();
-        boolean noneWillEnd = running.stream().allMatch(Ticket::longRunning);
+        boolean noneWillEnd = noneWillEnd(builds);
         long expected = running.stream()
                 .filter(ticket -> !ticket.longRunning() || ticket.startedWithin(SETTLING, now))
                 .mapToLong(ticket -> Math.max(0, ticket.estimate() - usage.getOrDefault(ticket.pid(), 0L)))
@@ -60,11 +66,20 @@ final class AdmissionPolicy {
 
     /**
      * Whether a build that waited long enough may start without room. The build that came first goes first, whoever
-     * started it, and the memory of the last one that started has to show before the next one follows.
+     * started it, and the memory of the last one that started has to show before the next one follows. It may use the
+     * reserve, but not all of it while a build runs that will end and give its memory back.
      */
-    static boolean mayForce(Ticket mine, List<Ticket> others, Instant now) {
-        return withMemory(others).stream().noneMatch(ticket -> ticket.startedWithin(SETTLING, now))
-                && waitingForMemory(others).noneMatch(ticket -> Ticket.ARRIVAL.compare(ticket, mine) < 0);
+    static boolean mayForce(Ticket mine, List<Ticket> others, Decision decision, MemorySnapshot memory, Instant now) {
+        List<Ticket> builds = withMemory(others);
+        long untouched = Math.min(decision.reserve(), memory.total() / UNTOUCHED_PART);
+        return builds.stream().noneMatch(ticket -> ticket.startedWithin(SETTLING, now))
+                && waitingForMemory(others).noneMatch(ticket -> Ticket.ARRIVAL.compare(ticket, mine) < 0)
+                && (noneWillEnd(builds) || decision.free() + decision.reserve() - mine.estimate() >= untouched);
+    }
+
+    /** Whether waiting longer would bring no memory back. */
+    private static boolean noneWillEnd(List<Ticket> builds) {
+        return builds.stream().filter(Ticket::running).allMatch(Ticket::longRunning);
     }
 
     private static List<Ticket> queueBefore(Ticket mine, List<Ticket> others) {
