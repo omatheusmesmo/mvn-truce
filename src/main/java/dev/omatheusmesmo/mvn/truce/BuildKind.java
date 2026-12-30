@@ -4,10 +4,13 @@ import java.lang.management.ManagementFactory;
 import java.nio.charset.StandardCharsets;
 import java.util.Collection;
 import java.util.List;
+import java.util.Locale;
 import java.util.Optional;
+import java.util.OptionalLong;
 import java.util.Set;
 import java.util.TreeSet;
 import java.util.UUID;
+import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 
@@ -29,6 +32,15 @@ record BuildKind(String project, int modules, String description, boolean runsTe
     private static final Set<String> MAVEN_BUILDERS = Set.of("singlethreaded", "multithreaded");
     private static final Pattern SELECTED_TESTS = Pattern.compile(" tests=(part of )?(one|list|pattern)/");
 
+    private static final Pattern GOALS = Pattern.compile("^goals=\\[([^\\]]+)\\] ");
+
+    /** The last one, because that is the one a JVM uses. */
+    private static final Pattern HEAP_OF_MAVEN =
+            Pattern.compile(" maven=\\[(?:[^\\]]* )?-Xmx(\\d{1,15})([kKmMgG]?)[^\\]]*\\] ");
+
+    /** What a JVM needs besides its heap: classes, compiled code, threads and buffers. */
+    private static final long BESIDES_THE_HEAP = 512;
+
     /** The same for two builds of one kind, and safe as the name of a file. */
     String key() {
         return UUID.nameUUIDFromBytes((project + "\n" + description).getBytes(StandardCharsets.UTF_8)).toString();
@@ -45,6 +57,26 @@ record BuildKind(String project, int modules, String description, boolean runsTe
      */
     static boolean runsSelectedTests(String description) {
         return SELECTED_TESTS.matcher(description).find();
+    }
+
+    /**
+     * The most that a build can use when everything happens in the JVM of Maven and that one has an {@code -Xmx}. Empty
+     * for all other builds, because the heap of Maven says nothing about the processes that it starts.
+     */
+    OptionalLong highest() {
+        Matcher goals = GOALS.matcher(description);
+        Matcher heap = HEAP_OF_MAVEN.matcher(description);
+        if (!goals.find() || !Goals.stayInMaven(List.of(goals.group(1).split(", "))) || !heap.find()) {
+            return OptionalLong.empty();
+        }
+        long size = Long.parseLong(heap.group(1));
+        long megabytes = switch (heap.group(2).toLowerCase(Locale.ROOT)) {
+            case "g" -> size * 1024;
+            case "m" -> size;
+            case "k" -> size / 1024;
+            default -> size / (1024 * 1024);
+        };
+        return OptionalLong.of(megabytes + BESIDES_THE_HEAP);
     }
 
     static BuildKind of(MavenSession session, List<String> goals) {

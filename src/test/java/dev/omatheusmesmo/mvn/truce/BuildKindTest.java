@@ -7,6 +7,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.OptionalLong;
 import java.util.Properties;
 import java.util.stream.IntStream;
 import java.util.stream.Stream;
@@ -35,6 +36,26 @@ class BuildKindTest {
     BuildKindTest() {
         root.setExecutionRoot(true);
         root.getModules().addAll(List.of("core", "web"));
+    }
+
+    @ParameterizedTest
+    @CsvSource({
+        "-Xmx1500m, 2012",
+        "-Xmx2g, 2560",
+        "-Xmx1048576k, 1536",
+        "-Xmx1073741824, 1536",
+        "-Xms1g -Xmx4g -Xmx1g -XX:MaxMetaspaceSize=200m, 1536"
+    })
+    void theLastHeapOfMavenLimitsABuildThatStaysInIt(String options, long megabytes) {
+        BuildKind kind = BuildKind.of(session(all, all), List.of("checkstyle:check"), List.of(options.split(" ")));
+
+        assertEquals(OptionalLong.of(megabytes), kind.highest());
+    }
+
+    @Test
+    void withoutAHeapOrWithOtherProcessesThereIsNoLimit() {
+        assertEquals(OptionalLong.empty(), BuildKind.of(session(all, all), List.of("checkstyle:check"), List.of()).highest());
+        assertEquals(OptionalLong.empty(), BuildKind.of(session(all, all), VERIFY, List.of("-Xmx1g")).highest());
     }
 
     @ParameterizedTest

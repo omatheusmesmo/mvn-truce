@@ -73,6 +73,21 @@ class PeakHistoryTest {
     }
 
     @Test
+    void aNewKindDoesNotAskForMoreThanItsHeapAllows() throws IOException {
+        succeed(kind("goals=[checkstyle:check] tests=all/all maven=[] properties={}", false), 6_000);
+
+        assertEquals(
+                OptionalLong.of(1_500 + 512),
+                history.estimate(kind("goals=[checkstyle:check] tests=all/all maven=[-Xmx1500m] properties={}", false)));
+        assertEquals(
+                OptionalLong.of(6_000),
+                history.estimate(kind("goals=[checkstyle:check] tests=all/all maven=[-Xmx8g] properties={}", false)));
+        assertEquals(
+                OptionalLong.of(6_000),
+                history.estimate(kind("goals=[package] tests=none maven=[-Xmx1500m] properties={}", false)));
+    }
+
+    @Test
     void theTestsOfAProjectSayNothingAboutItsCompilation() throws IOException {
         succeed(TESTS, 3_000);
 

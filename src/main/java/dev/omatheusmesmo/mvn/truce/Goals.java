@@ -51,6 +51,23 @@ final class Goals {
             "dependency",
             Set.of("build-classpath", "display-ancestors", "list", "list-repositories", "tree"));
 
+    /**
+     * Plugins that do their work in the JVM of Maven. A plugin that starts another process must not be here, because the
+     * memory of that one is not limited by the heap of Maven.
+     */
+    private static final Set<String> PLUGINS_WITHOUT_PROCESSES = Set.of(
+            "checkstyle",
+            "clean",
+            "enforcer",
+            "flatten",
+            "formatter",
+            "impsort",
+            "license",
+            "pmd",
+            "resources",
+            "sortpom",
+            "versions");
+
     private static final Set<String> LONG_RUNNING_GOALS = Set.of("dev", "remote-dev", "run", "test-run");
 
     /** Most plugins with a goal {@code run} start an application that stays open. */
@@ -89,6 +106,12 @@ final class Goals {
                 .allMatch(goal -> isPhase(goal)
                         ? goal.equals("validate")
                         : LIGHT_GOALS.getOrDefault(prefix(goal), Set.of()).contains(name(goal)));
+    }
+
+    /** Whether no goal starts another process. A phase can start one, because any plugin can take part in it. */
+    static boolean stayInMaven(List<String> goals) {
+        return !goals.isEmpty()
+                && goals.stream().allMatch(goal -> !isPhase(goal) && PLUGINS_WITHOUT_PROCESSES.contains(prefix(goal)));
     }
 
     /** Whether the build is a development mode, which stays open for hours. */

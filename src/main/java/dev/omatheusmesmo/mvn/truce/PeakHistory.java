@@ -51,7 +51,7 @@ final class PeakHistory {
     /**
      * Uses the same kind of build when it is known, or else the largest build of the project that also runs all tests,
      * selected ones or none. Selected and all tests stand in for each other when only one of them is known. Development
-     * modes count only for themselves.
+     * modes count only for themselves. A new kind never asks for more than its own {@code -Xmx} lets it use.
      */
     OptionalLong estimate(BuildKind kind) throws IOException {
         OptionalLong exact = estimate(known(file(kind), kind));
@@ -69,7 +69,9 @@ final class PeakHistory {
                 estimate(properties).ifPresent(selected == kind.runsSelectedTests() ? similar::add : others::add);
             }
         }
-        return (similar.isEmpty() ? others : similar).stream().mapToLong(Long::longValue).max();
+        long highest = kind.highest().orElse(Long.MAX_VALUE);
+        return (similar.isEmpty() ? others : similar)
+                .stream().mapToLong(peak -> Math.min(peak, highest)).max();
     }
 
     /**

@@ -53,6 +53,20 @@ class GoalsTest {
 
     @ParameterizedTest
     @CsvSource({
+        "checkstyle:check, true",
+        "org.apache.maven.plugins:maven-checkstyle-plugin:3.6.0:check@style, true",
+        "clean:clean checkstyle:check, true",
+        "clean, false",
+        "checkstyle:check verify, false",
+        "surefire:test, false",
+        "spotbugs:check, false"
+    })
+    void onlyKnownPluginsStayInTheJvmOfMaven(String goals, boolean stay) {
+        assertEquals(stay, Goals.stayInMaven(List.of(goals.split(" "))));
+    }
+
+    @ParameterizedTest
+    @CsvSource({
         "validate, true",
         "help:evaluate, true",
         "validate dependency:tree, true",
