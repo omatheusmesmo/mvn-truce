@@ -29,6 +29,11 @@ final class Messages {
     static final String PREFIX = "[mvn-truce] ";
     private static final int LISTED_STEPS = 5;
 
+    /** Agents run a command with a time limit, and give up on a build that is only waiting. */
+    private static final String PLACE = " A time limit of this command counts the wait too. If the command is stopped"
+            + " before the build starts, the same command keeps this place and the time waited for "
+            + format(TicketStore.PLACE_KEPT) + ".";
+
     private final boolean agent;
     private final Duration maxWait;
     private final TimeoutAction onTimeout;
@@ -50,7 +55,8 @@ final class Messages {
                                 .map(ticket -> Long.toString(ticket.pid()))
                                 .collect(Collectors.joining(","))
                 : "";
-        return PREFIX + text + facts("state=queued reason=" + waiting.decision().reason() + holders
+        return PREFIX + text + (agent && waiting.first() && !waiting.ticket().inside() ? PLACE : "")
+                + facts("state=queued reason=" + waiting.decision().reason() + holders
                 + " need_mb=" + waiting.ticket().estimate()
                 + " free_mb=" + Math.max(0, waiting.decision().free())
                 + " reserve_mb=" + waiting.decision().reserve()

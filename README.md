@@ -122,7 +122,7 @@ An agent sees a silent terminal and may decide that the build is stuck, stop it,
 While waiting, and again every minute. This goes to the error stream, so neither `--quiet` nor `mvn verify | tail` hides it:
 
 ```
-[mvn-truce] Queued and not started yet: it needs 3.4 GB and 1.2 GB is free besides the 3.1 GB kept in reserve, running now: shop in shop-fix on fix/cart (codex). It starts on its own when there is room. After 10 min it starts even without room, one build per minute. state=queued reason=memory need_mb=3482 free_mb=1229 reserve_mb=3144 waited_s=0
+[mvn-truce] Queued and not started yet: it needs 3.4 GB and 1.2 GB is free besides the 3.1 GB kept in reserve, running now: shop in shop-fix on fix/cart (codex). It starts on its own when there is room. After 10 min it starts even without room, one build per minute. A time limit of this command counts the wait too. If the command is stopped before the build starts, the same command keeps this place and the time waited for 5 min. state=queued reason=memory need_mb=3482 free_mb=1229 reserve_mb=3144 waited_s=0
 ```
 
 When it starts:
@@ -148,11 +148,14 @@ Maven builds on this computer go through mvn-truce, which queues them when memor
 There is no need for a lock file or for checking free memory before a build.
 A build that prints "[mvn-truce] Queued" has not started yet and starts on its own.
 That message is on the error stream. `mvn verify | tail` shows it, and `mvn verify 2>&1 | tail` hides it until the end.
-A tool with a time limit needs to run it in the background.
+The wait can take ten minutes or more, so a tool with a time limit needs to run it in the background.
+Waiting is not a failure, and no reason to skip the build or to leave its checks to the CI.
 A build that was stopped while it waited keeps its place for five minutes when the same command is started again.
 Other heavy commands can use the same queue: `java -jar mvn-truce.jar run -- npx playwright test`.
 `java -jar mvn-truce.jar --json` shows the queue without starting a build, and `stats --json` sums up the last 7 days.
 ```
+
+A build that waits for memory that is there, or that asks for far more than its `Peak memory`, is worth an [issue](https://github.com/omatheusmesmo/mvn-truce/issues). It needs the `[mvn-truce]` lines, the command without secrets, and the output of `java -jar mvn-truce.jar --json`.
 
 ## Other commands
 

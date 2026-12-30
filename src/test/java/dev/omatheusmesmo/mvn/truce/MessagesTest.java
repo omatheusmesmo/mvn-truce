@@ -44,6 +44,26 @@ class MessagesTest {
         assertTrue(text.contains("reason=directory holder_pid=1 "), text);
     }
 
+    /** The first message says it once, and people do not need it. */
+    @Test
+    void tellsAnAgentThatAStoppedBuildKeepsItsPlace() {
+        String place = "the same command keeps this place and the time waited for 5 min.";
+
+        assertTrue(waiting(500, 3_100).contains(place), waiting(500, 3_100));
+        assertFalse(new Messages(false, TruceConfig.defaults()).waiting(forMemory(true)).contains(place));
+        assertFalse(messages(forMemory(false)).contains(place));
+    }
+
+    private static Gate.Waiting forMemory(boolean first) {
+        return new Gate.Waiting(
+                ticket(),
+                new Decision(Decision.Outcome.WAIT_FOR_MEMORY, 500, 3_100),
+                List.of(),
+                Duration.ZERO,
+                first,
+                Optional.empty());
+    }
+
     private static String waiting(long free, long reserve) {
         return messages(new Gate.Waiting(
                 ticket(),
